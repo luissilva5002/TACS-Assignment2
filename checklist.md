@@ -51,7 +51,7 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
 **Foco:** Especificação temporal, máquina de estados do carregador (`ChargerController`), oráculos independentes (`S1`, `S2`, `S3`) e revisão de conformidade.
 
 ### Etapa 1: Propriedades Temporais, Diagramas e Plano de Testes (Fase 1)
-- [ ] **Propriedades Temporais (`SPEC.md` - Secção 2.2):**
+- [x] **Propriedades Temporais (`SPEC.md` - Secção 2.2):**
     - [ ] Formalizar `P1` (Segurança: potência total alocada $\le$ limite atual), `P2` (Resposta limitada: carregador em espera recebe potência dentro de `ALLOCATION_LIMIT`, explicitando pressupostos de ambiente), `P3` (Redução de carga: potência reduzida dentro de `SHED_LIMIT` após descida do limite) e `P4` (Robustez/Alarme: falha ou não-confirmação detetada dentro de `FAULT_TIMEOUT`).
     - [ ] Definir todas as constantes de tempo nomeadas e justificadas no documento.
 - [ ] **Diagrama de Sequência e Máquina de Estados `M1` (`SPEC.md` - Secções 3.2 e 3.3):**

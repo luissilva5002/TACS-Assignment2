@@ -45,18 +45,42 @@ what happens; section 2.2 says within what limits.
 
 ### 2.2 Non-functional requirements: temporal properties
 
-This section describes how well, and within what limits, the airlock must do what section 2.1 says:
-safety, timeliness and robustness, with the times they require.
+This section defines the safety, bounded-response and fault-detection guarantees
+for the EV charging controller. The properties are stated over the event log:
+allocation, limit-change, reduction-command, reduction-confirmation and fault
+events must carry timestamps from the same monotonic run clock.
+
+#### Timing constants
+
+| Constant | Value | Meaning and justification |
+|---|---:|---|
+| `ALLOCATION_LIMIT` | 2 s | Maximum time from a continuously eligible request entering the coordinator's FIFO queue to receiving its requested power step. This bounds queue latency while allowing a controller/coordinator hand-off and one scheduling interval in the threaded implementation. |
+| `SHED_LIMIT` | 2 s | Maximum time from the coordinator registering a lower grid limit to the affected charger confirming the commanded reduction. This permits one command/actuation/confirmation round trip. |
+| `FAULT_TIMEOUT` | 2 s | Maximum time from issuing a power-change command to detecting a missing confirmation or explicit hardware failure and raising the fault/alarm. It is long enough for a normal command round trip and provides a finite failure bound. |
+
+These are real elapsed seconds, measured by the system's monotonic clock. Test
+drivers may scale the inputs and fake environment together; the controller
+must not use a faster clock. The numerical values are initial system
+requirements and should be changed only by revising this specification and
+the corresponding timed scenarios together.
 
 #### Table 3. Temporal properties
+
 | # | Kind | Property | Hazard if violated |
 |---|---|---|---|
-| P1 | safety | The two doors cannot be simultaneously open, partially or fully. | the room is open to the outside (severe) |
-| P2 | bounded response | A press at a closed door is followed by that door being fully open within `RESPONSE_LIMIT` = 11 s, unless an alarm comes first. This covers the worst case: the other door has just been granted the token, so it opens (`MOVE_TIMEOUT`), stays open as long as it may (`MAX_OPEN`) and closes (`MOVE_TIMEOUT`); then this door opens (`MOVE_TIMEOUT`). | a user waits for ever at a closed door (medium) |
-| P3 | robustness | Assuming a working door opens or closes in about `TRAVEL` = 1 s, a movement not confirmed by its sensor within `MOVE_TIMEOUT` = 2 s raises the alarm at that moment, and only then (E1). | a stuck door blocks the airlock with no warning, or false alarms stop it for nothing (medium) |
-| P4 | timing | Once fully open, a door starts closing when a user has gone through or `MAX_OPEN` = 5 s has elapsed since it opened, whichever happens first (A1). | a door left open keeps users at the other door waiting (P2); one that closes early shuts a slow user out (low) |
+| P1 | safety | At every point in a run, the sum of power steps granted by the coordinator is less than or equal to the current grid power limit. A lower-limit event updates the coordinator's allocation ledger before it processes another grant; it revokes enough allocation immediately, then the charger hardware applies and confirms that reduction within `SHED_LIMIT` as required by P3. Until confirmation, commanded/delivered power may lag the ledger, and P4 handles a failed or missing confirmation. | Grid overload or protective disconnection (severe). |
+| P2 | bounded response | A charger with an active, continuously pending request for one power step receives that step within `ALLOCATION_LIMIT`, provided the grid limit leaves enough unallocated capacity, the charger remains connected and eligible, and all components and communications continue to operate. Requests are served FIFO; a request cannot be starved by later requests. If capacity is unavailable, the bound starts only when enough capacity becomes available. | A connected vehicle waits indefinitely despite available capacity (medium). |
+| P3 | bounded response | After the coordinator observes a lower grid limit that makes total allocation exceed that limit, it commands sufficient reductions and receives confirmations that bring total allocated power to at most the new limit within `SHED_LIMIT`, assuming connected chargers accept commands and confirm them. During this interval the system issues no grants that increase the excess. | Grid overload persists after a limit reduction (severe). |
+| P4 | robustness | For every power-change command, an explicit hardware failure or absence of the expected confirmation is detected and an alarm/fault is raised no later than `FAULT_TIMEOUT` after the command. A confirmation received by the deadline prevents a timeout alarm; once faulted, the affected charger is not treated as having completed the change. | A failed charger is treated as responsive, making the allocation state unsafe or leaving the user unaware (high). |
 
-All are *temporal properties*: statements about the valid traces of events over time (checkable on the event logs). P1 is a *safety property*: nothing bad ever happens. P2 to P4 are *real-time properties*: something good happens within a time limit (*bounded liveness*), and, for P3 and P4, not before its time either (*safety*). The protocol between the components that makes P1 hold is part of the design (section 3.1).
+P1 is a *safety property* over the coordinator's granted-allocation ledger:
+no valid trace may contain an allocation above the currently applicable
+limit. Physical power may take time to follow that ledger after revocation;
+P3 bounds that actuation delay. P2 and P3
+are *bounded-liveness properties*: the specified progress must happen within
+the named bound under their stated environment assumptions. P4 is a
+*robustness property* with a detection deadline. These property IDs are used
+for traceability in the state machines and test plan.
 
 
 ### 2.3 Main journey, as the user sees it
