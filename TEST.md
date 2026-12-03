@@ -1,72 +1,149 @@
-# Two-door airlock controller: test plan
+# EV charging controller: test plan
 
 How the specification in [SPEC.md](SPEC.md) is verified: what is tested, and
 when it is enough (sections 1 and 2, independent of the language), and how
-the tests are built, in Rust (`rust/`) and Java (`java/`) (section 3). Ids
-(J1, A1, E1, P1, D1, S1, ...) refer to SPEC.md and to the scenarios below.
-Each test is a scenario, run on the real threads: a text file saying what the
-users do and what goes wrong, and an expected log, the messages the system
-must log, written from the specification.
+the test environment is built (section 3). IDs (J1–J4, A1–A2, E1, P1–P4,
+T1–T15, S1–S5) refer to SPEC.md and the scenarios below. Each scenario is
+intended to run the real component threads and compare the resulting event log
+with an expected log derived from the specification.
 
 ## 1. Criteria
 
 The tests are adequate when:
 
-1. **Coverage.** The scenarios exercise every user journey (J1 to J4), the
-   alternative and exception flows (A1, E1), and every state machine
-   transition (T1 to T12), as section 2 shows.
-2. **Requirements verification.** Every property (P1 to P4) is challenged by
-   at least one scenario. The actual logs match the expected logs, timing
-   bounds included, and the expected logs are written from the specification,
-   never from the program's output: when they differ, the specification
-   decides whether the code or the specification is wrong. P1 is also checked
-   over each whole log, since a gap (`...`) in an expected log may hide a
-   violation.
-3. **Design conformance.** The decision functions (`on_input` in Rust,
-   `onInput` in Java) are reviewed against their state machines (SPEC.md,
-   section 3.3): every transition, with its guard, outputs and next state;
-   nothing more; and every other event ignored (the sneak paths). The expected
-   logs also check the messages between the components against the specified
-   scenarios and protocol. The review is repeated after every change to a
-   state machine or its code.
-4. **Concurrency.** S5 runs 10 times, to exercise competing requests: every
-   run must match one of the outcomes allowed.
+1. **Coverage.** S1–S5 exercise all journeys J1–J4, alternative flows A1–A2,
+   exception flow E1, and all state-machine transitions T1–T15 in M1 and M2.
+   The matrix in section 2 records which scenario exercises each item.
+2. **Property verification.** Every property P1–P4 is challenged. The actual
+   log must match the expected log, including ordering and timing bounds.
+   Expected logs are derived from SPEC.md and this test plan, never copied
+   from program output. P1 is checked over the entire log, including events
+   hidden by an expected-log wildcard.
+3. **Design conformance.** Review `ChargerController` and `PowerCoordinator`
+   decision functions against M1 and M2 in SPEC.md, transition by transition:
+   guards, actions, next states and ignored events must match. Expected logs
+   also check the component protocol. Repeat this review after every state
+   machine or implementation change.
+4. **Concurrency.** Run S5 ten times. Every run must match one of the allowed
+   request-order outcomes and satisfy P1.
 
-**Limitations.** Passing these tests is evidence that the tested scenarios
-are right, not proof for every interleaving of the threads. Only a stuck door
-is simulated as a fault; lost or duplicated messages, other sensor faults and
-arbitrary delays are not. A message out of protocol in a part of the log that
-an expected log skips (`...`) may go unseen, unless it also breaks P1.
+**Limitations.** These scenarios provide evidence for the specified cases,
+not proof for every thread interleaving. They simulate missing power-change
+confirmation and explicit hardware failure only; message loss/duplication,
+meter faults and arbitrary communication delays are excluded (SPEC.md, X2).
+An event hidden by an expected-log wildcard may go unnoticed unless it
+violates P1 or a separate whole-log invariant.
 
 ## 2. Test scenarios
 
-Each scenario has a scenario file and an expected log in `scenarios/`, in the
-format of section 3.3 (where "walk" and "cross" are defined); times are as on
-a real airlock. Only S1 has a sequence diagram (SPEC.md, section 3.2); the
-others are described here, in enough detail to write their expected logs.
-Each name gives the journeys and flows it runs, then the properties it
-challenges.
+Each scenario is defined independently of implementation details. Inputs and
+expected logs are to be stored in `scenarios/`; expected logs must be derived
+from SPEC.md and these descriptions, never from program output. Power is
+expressed in integer multiples of the fixed `POWER_STEP` for a run. Timing
+bounds use `ALLOCATION_LIMIT`, `SHED_LIMIT` and `FAULT_TIMEOUT` from SPEC.md.
+The threaded test setup uses `SPEED = 10`, `SLACK = 500 ms` and
+`ACTUATION_TIME = 100 ms` for healthy fake hardware. Event times in expected
+logs are converted back to real-system time.
 
-| # | Scenario | What happens | Inputs | Expected log | New transitions |
-|---|---|---|---|---|---|
-| S1 | Main scenario (J1; P1, P2, P4) | A user goes in, through A and then B; once inside, the user presses B while A is still closing, so B waits for the token, which A hands over once closed. | user 1 at 0 through A, B; walk 1 s, cross 0.5 s | all of it, as in the sequence diagram of SPEC.md, section 3.2 | T1 to T4, T6, T9 to T12 |
-| S2 | Door A stuck while closing (J1, E1; P1, P3) | As S1 until the user has gone through A and pressed B, which is queued; A never confirms it has closed, so on its timeout it raises the alarm and keeps the token: B never opens, and the user is shut in. | as S1; A's closing (its 2nd movement) never confirmed | the end: A starts closing, B is queued, A times out `MOVE_TIMEOUT` later and raises the alarm; nothing after | T8 |
-| S3 | Door A stuck while opening (J1, E1; P3) | A is granted the token and starts opening, but never confirms it is fully open: on its timeout it raises the alarm and keeps the token. | user 1 at 0 through A, B; A's opening (its 1st movement) never confirmed | the end: A starts opening, times out `MOVE_TIMEOUT` later and raises the alarm; nothing after | T7 |
-| S4 | The user is slower than `MAX_OPEN` (J1, A1; P3, P4) | The user takes 7 s to go through A, so A closes on its timer first, with no alarm; the user stays outside. | as S1, but walk 7 s | the end: A fully open, then its timeout `MAX_OPEN` later, and a normal closing | T5 |
-| S5 | Two users at the same time, one each way (J1, J2, J4; P1, P2) | User 1, outside, and user 2, in the room, press A and B at the same instant, so the requests race to the interlocker. If A wins: A opens and user 1 goes in; B opens and the two swap places; A opens again for user 2. Three door cycles, one at a time, the token handed over each time. If B wins, the mirror image. | user 1 at 0 through A, B; user 2 at 0 through B, A; walk 1 s, cross 0.5 s; run 10 times | one of two alternatives, mirror images; how often each happened is reported | none |
-| S6 | A user goes in and comes back (J3; P2) | The user goes in through A and back out through A, pressing A again after it has closed: two cycles of A, and B never opens. | user 1 at 0 through A, A; walk 1 s, cross 1.5 s | all of it: two cycles of A, each from `Button` to `Release` | none |
+### Coverage matrix
 
-To test more, add a scenario file and its expected log: one test runs every
-file in the folder.
+| Requirement / transition | S1 | S2 | S3 | S4 | S5 |
+|---|---:|---:|---:|---:|---:|
+| J1 — connect, charge, disconnect | ✓ |  |  |  |  |
+| J2 — second vehicle obtains power |  | ✓ |  |  |  |
+| J3 — wait, then obtain released capacity |  |  |  | ✓ |  |
+| J4 — both charging points are exercised |  | ✓ |  |  | ✓ |
+| A1 — FIFO wait for available budget |  |  |  | ✓ |  |
+| A2 — grid limit falls and charging is reduced |  |  | ✓ | ✓ |  |
+| E1 — failed or missing confirmation alarms |  |  | ✓ |  |  |
+| P1 — granted allocation never exceeds current limit | ✓ | ✓ | ✓ | ✓ | ✓ |
+| P2 — eligible waiting charger gets a step within bound | ✓ |  |  | ✓ | ✓ |
+| P3 — power reduction confirmed within bound |  |  | ✓ | ✓ |  |
+| P4 — failed/missing confirmation detected within bound |  |  | ✓ |  |  |
+| M1 T1 — `Connected` requests power | ✓ | ✓ |  | ✓ | ✓ |
+| M1 T2 — `Grant` commands setpoint | ✓ | ✓ |  | ✓ | ✓ |
+| M1 T3 — matching `PowerApplied` | ✓ | ✓ |  | ✓ | ✓ |
+| M1 T4 — `ReducePower` starts reduction |  |  | ✓ | ✓ |  |
+| M1 T5 — positive reduction confirmed |  |  | ✓ | ✓ |  |
+| M1 T6 — `Disconnected` commands zero | ✓ |  | ✓ | ✓ |  |
+| M1 T7 — zero confirmed and allocation released | ✓ |  |  | ✓ |  |
+| M1 T8 — timeout/failure enters latched `Fault` |  |  | ✓ |  |  |
+| M2 T9 — request granted from available budget | ✓ | ✓ |  |  | ✓ |
+| M2 T10 — insufficient-budget request queued |  |  |  | ✓ |  |
+| M2 T11 — available capacity serves FIFO head |  |  |  | ✓ |  |
+| M2 T12 — limit falls while managing, shedding begins |  |  | ✓ |  |  |
+| M2 T13 — limit falls while requests are queued |  |  |  | ✓ |  |
+| M2 T14 — further reduction required after confirmation |  |  | ✓ |  |  |
+| M2 T15 — shedding reaches limit |  |  | ✓ | ✓ |  |
 
-Each transition of the state machines has an id in SPEC.md, section 3.3: T1
-to T8 for the door, T9 to T12 for the interlocker. The last column of the
-table above gives the transitions each scenario adds to those before it:
-together, S1 to S4 take all twelve, and every state is reached (`Fault` only
-by S2 and S3). S5 and S6 add no transition; they add journeys and
-concurrency. The coverage is designed, not measured by the tests, but the
-expected logs check it: each names the messages of the transitions its
-scenario adds, so a scenario that missed one would fail.
+### Scenarios
+
+#### S1 — One normal charging session (J1; P1, P2)
+
+- **Setup:** grid limit is two `POWER_STEP`s; charger A is empty and healthy.
+- **Inputs:** at 0 ms, connect a vehicle to A; after setpoint confirmation,
+  leave it charging for 5,000 ms, then disconnect.
+- **Expected behavior:** A requests and receives one step, applies it, then
+  confirms zero on disconnect and releases the step. The log ends with the
+  release; no alarm occurs. The grant is within `ALLOCATION_LIMIT`.
+- **Transitions:** M1 T1, T2, T3, T6, T7; M2 T9 and capacity release.
+
+#### S2 — Both chargers consume the available budget (J2, J4; P1)
+
+- **Setup:** grid limit is two `POWER_STEP`s; both chargers are healthy.
+- **Inputs:** connect a vehicle to A at 0 ms and to B at 1,000 ms; each asks
+  for one step. Keep both connected until 5,000 ms after B's confirmation,
+  then disconnect them 1,000 ms apart.
+- **Expected behavior:** both receive one step and charge at the same time;
+  total allocation equals, but never exceeds, the two-step limit. Each
+  confirmation and later release is logged; there are no reductions or alarms.
+- **Transitions:** normal M1 request/grant/confirmation path on both
+  controllers and M2 T9.
+
+#### S3 — Grid limit reduction and missing zero-power confirmation (A2, E1; P1, P3, P4)
+
+- **Setup:** grid limit is four `POWER_STEP`s; A and B are each allocated two
+  steps and both hardware drivers initially respond normally.
+- **Inputs:** lower the grid limit to two steps. After both chargers confirm
+  reductions from two steps to one, disconnect A. Configure A's hardware not
+  to confirm its `SetPower(0)` command.
+- **Expected behavior:** the coordinator revokes two steps in its ledger and
+  orders both reductions. The confirmations bring the allocation to the new
+  limit within `SHED_LIMIT` (P3). A's subsequent zero-power command is not
+  confirmed; A enters latched `Fault` and raises an alarm no later than
+  `FAULT_TIMEOUT`. Its physical capacity is not reused. P1 holds over the
+  whole log.
+- **Transitions:** M1 T4, T5, T6 and T8; M2 T12, T14 and T15.
+
+#### S4 — Waiting charger served after a limit reduction and release (J3; A1, A2; P1, P2, P3)
+
+- **Setup:** grid limit is two `POWER_STEP`s; A requests two steps and B
+  requests one step, so B has to wait for capacity.
+- **Inputs:** connect A at 0 ms and request two steps; connect B at 1,000 ms
+  and request one step; lower the limit to one step at 2,000 ms. Once A has
+  confirmed reduction to one step, disconnect A at 4,000 ms.
+- **Expected behavior:** B is queued FIFO. The lower limit is observed while
+  there is a waiter; A reduces to one step within `SHED_LIMIT`. Once A
+  confirms zero on disconnect and releases its remaining capacity, the
+  coordinator grants B one step within `ALLOCATION_LIMIT` of capacity
+  becoming available. Neither ledger allocation nor physical capacity is
+  double-counted.
+- **Transitions:** M1 T1–T7 as applicable; M2 T10, T11, T13 and T15.
+
+#### S5 — Simultaneous requests at A and B (J4; P1, P2)
+
+- **Setup:** grid limit is two `POWER_STEP`s; both chargers are empty and
+  healthy.
+- **Inputs:** connect a vehicle to A and a vehicle to B at 0 ms, so both
+  requests race to the coordinator. Keep both connected for 5,000 ms after
+  the later grant, then disconnect them 1,000 ms apart. Run this scenario ten
+  times.
+- **Expected behavior:** either A's request or B's request is processed first;
+  both are eventually granted one step, and the actual log matches the
+  corresponding ordering. P1 holds throughout and both eligible requests
+  receive their grants within `ALLOCATION_LIMIT`.
+- **Transitions:** M1 T1–T3 and M2 T9 on both charger instances; this stresses
+  concurrent ordering rather than adding a new transition.
 
 ## 3. Test implementation
 

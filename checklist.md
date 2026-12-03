@@ -58,8 +58,8 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
     - [x] Desenhar o diagrama de sequência em Mermaid para o cenário principal `S1` (interações completas entre utilizador, hardware, carregadores `A`/`B` e coordenador).
     - [x] Desenhar a máquina de estados `M1: ChargerController` em Mermaid com todas as transições numeradas (`T1..T8`), estados (`Idle`, `WaitingPower`, `Charging`, `Reducing`, `Fault`) e eventos ignorados.
     - [x] Documentar as decisões de design (`D1..Dn`) e restrições/exclusões (`SPEC.md` - Secções 2.4 e 3.5).
-- [ ] **Plano de Testes (`TEST.md`):**
-    - [ ] Escrever os critérios de adequação dos testes, a matriz de rastreabilidade (`J1..J4`, `A1..A2`, `E1`, `P1..P4`, `T1..Tn`) e a descrição detalhada dos cenários `S1` a `S5`.
+- [x] **Plano de Testes (`TEST.md`):**
+    - [x] Escrever os critérios de adequação dos testes, a matriz de rastreabilidade (`J1..J4`, `A1..A2`, `E1`, `P1..P4`, `T1..Tn`) e a descrição detalhada dos cenários `S1` a `S5`.
 
 ### Etapa 2: Oráculos Independentes (`S1`–`S3`) e Implementação de `ChargerController` (Fase 2)
 - [ ] **Escrita *Test-First* dos Cenários `S1`, `S2` e `S3` (antes do código):**
