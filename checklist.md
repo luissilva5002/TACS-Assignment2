@@ -57,7 +57,7 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
 - [ ] **Diagrama de Sequência e Máquina de Estados `M1` (`SPEC.md` - Secções 3.2 e 3.3):**
     - [x] Desenhar o diagrama de sequência em Mermaid para o cenário principal `S1` (interações completas entre utilizador, hardware, carregadores `A`/`B` e coordenador).
     - [x] Desenhar a máquina de estados `M1: ChargerController` em Mermaid com todas as transições numeradas (`T1..T8`), estados (`Idle`, `WaitingPower`, `Charging`, `Reducing`, `Fault`) e eventos ignorados.
-    - [ ] Documentar as decisões de design (`D1..Dn`) e restrições/exclusões (`SPEC.md` - Secções 2.4 e 3.5).
+    - [x] Documentar as decisões de design (`D1..Dn`) e restrições/exclusões (`SPEC.md` - Secções 2.4 e 3.5).
 - [ ] **Plano de Testes (`TEST.md`):**
     - [ ] Escrever os critérios de adequação dos testes, a matriz de rastreabilidade (`J1..J4`, `A1..A2`, `E1`, `P1..P4`, `T1..Tn`) e a descrição detalhada dos cenários `S1` a `S5`.
 

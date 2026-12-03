@@ -108,25 +108,57 @@ sequenceDiagram
 
 ### 2.4 Constraints, assumptions and exclusions
 
-Constraints, on the solution:
+The following constraints, assumptions and exclusions define the EV model's
+boundary.
 
-- Each component runs on its own thread, and they share nothing but bounded
-  message queues and the run context: the event log, the clock and the stop
-  flag (section 3.4).
-- The hardware is faked by threads, behind the same queues that drivers for
-  real devices would use.
-- The code uses only the standard library of its language, and a test
-  framework.
+**Constraints**
 
-Assumptions:
+- **C1 — Fixed system size:** the system has two charging points, A and B, one
+  `ChargerController` per point, and one `PowerCoordinator` for the shared
+  grid limit.
+- **C2 — Message-only component communication:** each active component owns
+  its state and thread. Components communicate through bounded queues; the
+  only shared run data is the clock, event log and stop flag in `RunContext`.
+- **C3 — Hardware boundary:** users interact with charger hardware. Charger
+  controllers interact with `ChargerHardware`; grid-limit changes enter via
+  `GridHardware`. The fake hardware is replaceable by drivers behind the same
+  message boundary.
+- **C4 — Discrete power:** the coordinator grants and accounts for power in
+  fixed-size steps. A grant must fit within the available grid budget. A
+  lower limit may revoke an allocation in the coordinator's ledger
+  immediately; the associated physical capacity is reusable only after the
+  hardware confirms the reduced setpoint.
+- **C5 — Implementation libraries:** the Java implementation uses Java 21+
+  and the standard library, plus the test framework.
 
-- Nobody can go through a door that is not fully open. In practice, a person
-  could go through a partially open door.
+**Assumptions**
 
-Exclusions:
+- **AS1 — Stable pending demand:** to apply P2, a charger stays connected and
+  continuously eligible while waiting; the grid eventually has enough free
+  capacity for its requested step, and components and queues continue to
+  operate.
+- **AS2 — Honest confirmations:** functioning hardware confirms a setpoint
+  only after applying it. A missing confirmation or explicit failure is
+  treated according to P4.
+- **AS3 — Observable grid limit:** `GridHardware` reports each limit change
+  once to the coordinator, in order. The coordinator updates its allocation
+  ledger before processing another grant.
+- **AS4 — Allocation versus delivered power:** P1 constrains the coordinator's
+  granted-allocation ledger. Physical power may lag a revocation while the
+  hardware changes its setpoint; P3 bounds that delay.
 
-- A real airlock must not close a door on a person: an obstruction sensor (the same light beam) would stop the door and open it again (E1). This example leaves it out.
-- Resetting the airlock after an alarm is not modelled either.   
+**Exclusions**
+
+- **X1 — Charging physics:** battery state of charge, vehicle-side charging
+  curves, energy metering and billing are not modelled; a charger applies the
+  requested discrete setpoint or reports failure.
+- **X2 — Additional faults:** only explicit hardware failure and missing
+  power-change confirmation are modelled. Lost/duplicated messages, sensor
+  drift, inaccurate metering and arbitrary communication delays are excluded.
+- **X3 — Recovery:** automatic retry, fault reset, service/maintenance and
+  recovery to normal charging after `Fault` are outside the model.
+- **X4 — General deployment:** more than two chargers, variable step sizes,
+  phase balancing and other grid constraints are outside this assignment.
 
 ## 3. Design
 
@@ -374,12 +406,14 @@ the airlock starts (D9).
 #### Table 6. Summary of design decisions and their rationale
 | # | Decision | Rationale | Serves |
 |---|---|---|---|
-| D1 | The airlock controller is implemented by active objects (two door controllers and an interlocker), each with its own thread and inbox; they share no memory and only exchange messages. | no data races; each component can be understood and reviewed alone | P1 to P3 |
-| D2 | The right to open is a token held by the interlocker, with a FIFO queue of waiting doors; a door releases it only once closed.  | P1, as long as every door follows the protocol (section 3.1); first come, first served bounds the wait (P2); no data races | P1, P2 |
-| D3 | Each door's hardware is a component of the system, and the users talk only to it. | the boundary is what a user does and sees (section 2.3); real drivers replace the fake with no other change | P1 to P3 |
-| D4 | Each component decides responses in a function with no I/O, threads or clock; its thread does what was decided. | the decisions can be reviewed against the state machines line by line | all |
-| D5 | Each door keeps one timer, a deadline that its own thread checks; starting a timer replaces the previous one. | no timer thread, and no late timeout from an old timer | P3, P4 |
-| D6 | Messages with no transition are ignored. | many arrive in normal operation, because of timing (e.g., a press while the door is busy); abnormal ones due to internal errors can be checked in the logs | P1, P3 |
-| D7 | `Fault` is latched, and keeps the token. | safety before service: the other door stays closed until the airlock is reset | P1 |
-| D8 | All messages are logged with their time, including internal ones. | the tests can check the whole system, the protocol between components included | all |
-| D9 | The doors' times are parameters, given when the airlock starts; the controller uses only the real clock.  | the tests run faster by giving shorter times; the times can be calibrated without changing the code | P2 to P4 |
+| D1 | Each charger controller and the power coordinator is an active object with its own thread, inbox and private state; components communicate only by messages. | Prevents shared-state races and lets each decision machine be reviewed independently. | P1–P4 |
+| D2 | `PowerCoordinator` owns the grid limit, granted-allocation ledger and FIFO queue of eligible chargers waiting for a step. | A single owner serializes grants and limit changes; FIFO service prevents later requests from overtaking earlier eligible requests. | P1, P2 |
+| D3 | Each charger has one `ChargerHardware` fake; `GridHardware` reports limit changes. Users and test scenarios interact with hardware interfaces, not controller state. | Keeps the environment outside controller decisions and allows fake drivers to be replaced behind the same messages. | P2–P4 |
+| D4 | Each component's decision function is pure: it maps state and input to state and actions without I/O, threads or clock reads. Its thread executes the actions. | Makes behavior reviewable transition by transition against M1 and M2. | P1–P4 |
+| D5 | Each charger controller uses one local deadline for the outstanding power-change confirmation; a new command replaces the deadline, and a matching confirmation stops it. | Detects missing confirmations within `FAULT_TIMEOUT` without timer threads or stale timeout messages. | P3, P4 |
+| D6 | An input with no transition in the component's current state is ignored and remains visible in the event log. | Makes duplicate, late and out-of-order events harmless to state while retaining evidence for diagnosis. | P1, P4 |
+| D7 | `Fault` is latched. The coordinator does not treat an unconfirmed physical reduction as applied, and the charger does not make the corresponding physical capacity reusable as if zero power had been confirmed. | Avoids unsafe reallocation after a failed change; recovery requires service/reset, which is outside the model. | P1, P3, P4 |
+| D8 | Every message sent or received by a controller/coordinator is logged with a monotonic timestamp; user-to-hardware actions are represented by their resulting hardware messages. | Enables scenario logs to check timing, protocol order and allocation behavior. | P1–P4 |
+| D9 | `ALLOCATION_LIMIT`, `SHED_LIMIT` and `FAULT_TIMEOUT` are start-time parameters. Controllers use the real monotonic clock; tests scale the parameters and fake hardware together. | Keeps time policy out of component logic and lets tests run faster without changing event ordering or logged system time. | P2–P4 |
+| D10 | A grid-limit reduction is processed atomically by the coordinator: it updates the ledger and revokes sufficient allocation before considering another grant, then commands the affected charger hardware to reduce power. | Preserves P1 in the allocation ledger while P3 bounds the physical setpoint response. | P1, P3 |
+| D11 | A reduction updates the allocation ledger immediately when required by a lower grid limit, but the coordinator reserves the corresponding physical capacity until the charger confirms the reduced setpoint (zero for a full release). | Prevents the grid-limit ledger from exceeding the new limit without granting the same physical capacity to another charger before the reduction is applied. | P1–P3 |
