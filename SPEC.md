@@ -1,46 +1,37 @@
-# Two-door airlock controller: specification
+# Electric vehicle charging controller: specification
 
-This document specifies the context, requirements and design of a two-door airlock controller, independently of the programming language. A test plan is provided in [TEST.md](TEST.md). Two implementations are provided in Java and Rust for the same specifications.
-To facilitate cross reference and traceability (including from code), every item has an id.
+This document specifies the context, requirements and design of the dual-charger EV charging controller. It guides the implementation and timed scenario tests. Requirements and design items have IDs for cross-reference and traceability.
 
 
 ## 1. Context
 
-A room is entered through an airlock with two motorised doors, A and B (Figure 1).
+The system controls two electric vehicle charging bays, A and B. Each bay has a `ChargerController`; a single `PowerCoordinator` manages the power budget shared by both bays. The available grid power is allocated in fixed-size steps. The controllers handle vehicle plug-in and unplug events, request power steps, and apply reductions when instructed by the coordinator.
 
-![The airlock seen from above: door A in the outer wall is open, with its light green, and a user walks through; door B, into the room, is closed, with its light red.](airlock.svg)
-
-**Figure 1.** *The airlock seen from above. Door A is open and its light is green; door B is closed and its light is red. Each door slides into the wall, driven by a motor (M).*
-
-Each door has:
-- a motor, and "fully open" and "closed" sensors;
-- a "passed" sensor: a light beam across the doorway, which reports that someone went through, in either direction, once the beam has been broken and then stayed clear for a short while, so that people walking through together count as one passage;
-- a button and a light on each side, the two buttons wired together and the two lights showing the same colour; the light tells the users when to go through: green while the door is fully open, red otherwise;
-- a siren, for the alarm, activated in case a door gets stuck.
+`ChargerHardware` and `GridHardware` are fake hardware components. Dedicated threads simulate vehicle connection and disconnection, power delivery, and changes to the grid power limit from timed scenario scripts. The controllers and coordinator are active objects: each runs on its own thread and communicates through bounded blocking queues. The power step size, charger limits, and initial grid limit are supplied by hardware or system configuration. Hardware confirms applied setpoints to the relevant charger controller.
 
 
 ## 2. Requirements
 
 ### 2.1 Functional requirements
 
-This section describes what the airlock does for its users: the journeys they make (user stories), and the alternative and exception flows that can happen in any of them. They say
-what happens; section 2.2 says within what limits.
+This section describes the charging behaviors. A vehicle is the user of a bay; grid-limit changes are environmental inputs. Power is requested and allocated in fixed-size steps. The coordinator queues requests when capacity is unavailable and initiates reductions when the grid limit falls.
 
 #### Table 1. Users' journeys
 
 | # | Journey |
 |---|---|
-| J1 | A user goes in: presses door A's button, goes through when its light is green, then presses door B's button and goes through B when its light is green (Figure 2, section 2.3). |
-| J2 | A user goes out: the same, through B and then A. |
-| J3 | A user changes their mind and comes back out through the door they came in by. |
-| J4 | Several users arrive together, at either door: everyone waiting at a door goes through when it opens, in either direction. |
+| J1 | A vehicle plugs into bay A; controller A requests one or more fixed power steps, receives an allocation when the coordinator can provide it, and enables charging at the granted setpoint. |
+| J2 | A vehicle plugs into bay B and is served through the same request and allocation process as bay A. |
+| J3 | Vehicles are connected to both bays and both controllers request power; the coordinator shares the available budget between them without granting more than the grid limit permits. |
+| J4 | A vehicle unplugs; its controller stops drawing the allocated power and informs the coordinator so the released capacity can be made available to a waiting charger. |
 
 #### Table 2. Alternative and exception flows
 
-| # | Flow | What the airlock does |
+| # | Flow | What the system does |
 |---|---|---|
-| A1 | A user is too slow to go through an open door. | The door closes on its own after a while; the user must press again. |
-| E1 | A door gets stuck while opening or closing, because it is broken or because something or someone blocks it. | The airlock raises the alarm and keeps the other door closed, so a user may be shut in until help comes. A person in the doorway should rather make a closing door reopen, which needs an obstruction sensor (section 2.4). |
+| A1 | A charger requests a power step but the shared budget cannot currently satisfy it. | The coordinator queues the request in FIFO order and grants it when sufficient capacity becomes available. |
+| A2 | The grid power limit decreases while chargers have allocations. | The coordinator commands reductions until allocated power fits the new limit. The reduction target selection is a system policy and must be documented and applied consistently. Capacity from a reduction becomes available after the charger confirms the new setpoint. |
+| E1 | A charger fails to apply or confirm a requested power reduction. | If the charger reports failure or does not confirm the change within `FAULT_TIMEOUT`, its controller raises an alarm and enters `Fault`; the unconfirmed reduction is not treated as complete. |
 
 
 ### 2.2 Non-functional requirements: temporal properties
@@ -164,76 +155,75 @@ boundary.
 
 ### 3.1 Structure
 
-The system structure at runtime is described by a communication diagram (Figure 3): each box is an active object (`name : Class`) with its own thread and inbox, sharing no memory with the others (D1), each line a link between two objects, labelled with the messages that the link carries, with their direction (↓ from the
-upper object to the lower one, ↑ the other way). A line is not a queue: each object has a single inbox, one bounded queue that receives the messages of all its links, in the order they arrive, so its thread waits in one place only. The dashed object is the
-environment: the users, played by the tests, on the test's thread. The messages are not numbered, as they usually are in a communication diagram: their order is in the sequence diagram of section 3.2, which has the same objects, and in the state machines of section 3.3. 
+Figure 3 shows the runtime communication structure. Each controller, hardware component, and coordinator is an active object with its own thread and bounded inbox. Components exchange messages through those queues; the shared run context is limited to the monotonic clock, event log, and stop flag. Vehicles and grid changes are driven by timed scenario scripts. The vocabulary and log forms below define the message contract used by the test plan and implementation.
 
 ```mermaid
 flowchart TB
-    user((user))
-    hwA["door A hardware : DoorHardware (fake)"]
-    hwB["door B hardware : DoorHardware (fake)"]
-    doorA["door A controller : DoorController"]
-    doorB["door B controller : DoorController"]
-    il["interlocker : Interlocker"]
-    user ---|"Press, Pass ↓\n↑ Green, Red, Alarm"| hwA
-    user ---|"Press, Pass ↓\n↑ Green, Red, Alarm"| hwB
-    hwA ---|"Button, FullyOpen, Closed, Passed ↓\n↑ Motor, Light, Alarm"| doorA
-    hwB ---|"Button, FullyOpen, Closed, Passed ↓\n↑ Motor, Light, Alarm"| doorB
-    doorA ---|"Request, Release ↓\n↑ Granted"| il
-    doorB ---|"Request, Release ↓\n↑ Granted"| il
-    classDef env stroke-dasharray: 5 5
-    class user env
+    users((vehicles / scenario driver))
+    grid((grid scenario driver))
+    hwA["ChargerHardware A (fake, thread)"]
+    hwB["ChargerHardware B (fake, thread)"]
+    ctrlA["ChargerController A (thread)"]
+    ctrlB["ChargerController B (thread)"]
+    coord["PowerCoordinator (thread)"]
+    users -->|PlugIn, Unplug| hwA
+    users -->|PlugIn, Unplug| hwB
+    hwA -->|Connected, Disconnected, PowerApplied, HardwareFailure| ctrlA
+    ctrlA -->|SetPower| hwA
+    hwB -->|Connected, Disconnected, PowerApplied, HardwareFailure| ctrlB
+    ctrlB -->|SetPower| hwB
+    ctrlA -->|RequestPower, Release| coord
+    coord -->|Grant, ReducePower| ctrlA
+    ctrlB -->|RequestPower, Release| coord
+    coord -->|Grant, ReducePower| ctrlB
+    grid -->|GridLimitChanged| coord
 ```
-**Figure 3.** *UML communication diagram (adapted) showing the active objects in the system at runtime and the message types exchanged between them, as well as with the users.*
+**Figure 3.** *Communication diagram of the two charger controllers, shared power coordinator, fake charger hardware, and scenario-driven vehicle and grid inputs.*
 
-Table 4 lists every message, with how it appears in the event log: the
-expected logs of TEST.md are written in this form, with the door's name, `A`
-or `B`. The log is written by the door controllers and the interlocker: each
-logs the messages it receives (`In`, `LockIn`) and those it sends (`Out`,
-`LockOut`). A message between the hardware and a door controller is thus
-logged once: as received if it comes from the hardware (`In(A, Button)`), as
-sent if it goes to it (`Out(A, Motor(Open))`). A message between a door
-controller and the interlocker is logged twice, and the expected logs keep
-the sent copy (`Out(A, Request)`, `LockOut(Granted(A))`). Messages between the
-users and the hardware are not logged: the log is the controller's view, and
-each has a counterpart in it (a press arrives as `Button`, and the lights and
-the siren are the controller's commands).
+The system event log records each message at the component boundary. External scenario actions are not logged as component messages; their corresponding hardware events are logged when delivered to a controller. The coordinator uses `CoordIn` and `CoordOut` to distinguish its log entries from charger-controller entries. The exact forms below are the forms scenario expected logs use.
 
 #### Table 4. Messages
-| Message | From → to | Meaning | In the log |
+| Message | From → to | Meaning | Log form |
 |---|---|---|---|
-| `Press` | user → door hardware | the user presses the door's button | not logged |
-| `Pass` | user → door hardware | the user tries to go through; it happens only if the door is fully open | not logged |
-| `Green`, `Red`, `Alarm` | door hardware → user | the door's light turns green or red; its siren sounds | not logged |
-| `Button` | door hardware → door controller | a press, passed on | `In(A, Button)` |
-| `FullyOpen`, `Closed` | door hardware → door controller | the door's sensors: fully open; closed | `In(A, FullyOpen)`, `In(A, Closed)` |
-| `Passed` | door hardware → door controller | the passage sensor: someone went through | `In(A, Passed)` |
-| `Motor(Open)`, `Motor(Close)` | door controller → door hardware | start moving the door | `Out(A, Motor(Open))` |
-| `Light(Green)`, `Light(Red)` | door controller → door hardware | set the door's light | `Out(A, Light(Green))` |
-| `Alarm` | door controller → door hardware | sound the siren | `Out(A, Alarm)` |
-| `Request`, `Release` | door controller → interlocker | ask for the token; give it back | `Out(A, Request)`, `Out(A, Release)` |
-| `Granted` | interlocker → door controller | the door now holds the token | `LockOut(Granted(A))` |
-| `StartTimer(ms)`, `StopTimer` | door controller → itself | set its timer to `ms` from now, replacing any running one; stop it | `Out(A, StartTimer(2000))`, `Out(A, StopTimer)` |
-| `Timeout` | the door's timer → door controller | the timer has run out | `In(A, Timeout)` |
+| `PlugIn`, `Unplug` | vehicle → charger hardware | Vehicle connects to or disconnects from a bay | External action: not logged; resulting hardware event is logged |
+| `Connected`, `Disconnected` | charger hardware → charger controller | Connection sensor reports the vehicle state | `In(A, Connected)`, `In(B, Disconnected)` |
+| `RequestPower(step)` | charger controller → coordinator | Request a fixed number of power steps | `Out(A, RequestPower(step))` |
+| `Grant(step)` | coordinator → charger controller | Grant the requested power steps | `CoordOut(Grant(A, step))` |
+| `SetPower(step)` | charger controller → charger hardware | Apply a charging setpoint; zero means stop delivery | `Out(A, SetPower(step))` |
+| `PowerApplied(step)` | charger hardware → charger controller | Confirm the applied setpoint | `In(A, PowerApplied(step))` |
+| `Release(step)` | charger controller → coordinator | Return capacity after a confirmed setpoint reduction or confirmed zero-power setpoint | `Out(A, Release(step))` |
+| `GridLimitChanged(limit)` | grid hardware → coordinator | Report the new shared grid limit | `CoordIn(GridLimitChanged(limit))` |
+| `ReducePower(target)` | coordinator → charger controller | Command a lower charging setpoint | `CoordOut(ReducePower(A, target))` |
+| `HardwareFailure` | charger hardware → charger controller | Report a failed setpoint operation | `In(A, HardwareFailure)` |
+| `StartTimer(duration)`, `StopTimer` | charger controller → its own timer | Start or cancel the deadline for a hardware confirmation | `Out(A, StartTimer(duration))`, `Out(A, StopTimer)` |
+| `Timeout` | controller timer → charger controller | A required hardware confirmation did not arrive before its deadline | `In(A, Timeout)` |
+| `Alarm` | charger controller → charger hardware | Signal a detected control/hardware fault | `Out(A, Alarm)` |
 
-The two door controllers and the interlocker make the controller. The shared resource is the right to open a door, a token
-held by the interlocker, with a FIFO queue of the doors waiting for it (D2). With each door's hardware, they make up the
-system; only the users are outside it, and they talk only to the hardware, as
-in section 2.3: they press the button and go through, and see the light. The
-hardware passes a press on to its controller as `Button`.
+`A` and `B` identify charger bays. `step`, `target`, and `limit` are non-negative power quantities in the same unit used by the hardware configuration; `step` is an integer multiple of the configured fixed power increment. `CoordIn`/`CoordOut` entries are logged once by the coordinator. Other entries are logged once by the named charger controller. External plug/unplug actions are represented in the component log by their resulting `Connected` or `Disconnected` event.
 
-The doors and the interlocker use the token through a protocol: the
-interlocker grants it to one door at a time, a door opens only while it holds
-it, and it releases it only once confirmed closed (D2). This protocol is what
-makes P1 hold; the main scenario (section 3.2) and the state machines (section
-3.3) specify it in full, and the tests check that the implementation follows
-it (TEST.md, criterion 3).
+The coordinator owns the current grid limit, allocated setpoint for each charger, and FIFO queue of pending requests. It grants a request only when the requested steps fit the remaining budget. A charger returns capacity after a lower setpoint is confirmed, including zero on unplug. When the grid limit falls below the current allocation, the coordinator sends reductions according to the configured reduction policy and reuses that capacity only after confirmation.
 
-Each door's hardware is part of the system (D3). Here it is a fake: one thread per door, standing for both the
-driver and the physical door. Real drivers
-would replace it behind the same channels, and nothing else would change. 
+**M2: PowerCoordinator**
 
+The state machine below captures the coordinator responsibilities. `limit` is the current grid limit; `allocation[A]` and `allocation[B]` are the granted steps; `queue` contains pending requests in arrival order. `ShedPolicy` is a configured rule for selecting reduction targets when the grid limit drops.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state Coordinator {
+        state mode <<choice>>
+        [*] --> Active
+        Active --> Active: T9 RequestPower(d, n) [n fits available budget] / allocation[d] += n, Grant(d, n)
+        Active --> Active: T10 RequestPower(d, n) [n does not fit] / enqueue(d, n) at FIFO tail
+        Active --> Active: T11 Release(d, n) / allocation[d] -= n, serve eligible FIFO head(s)
+        Active --> mode: T12 GridLimitChanged(L) / limit = L
+        mode --> Active: [total allocation <= L] / no shedding required
+        mode --> Active: [total allocation > L] / send ReducePower per ShedPolicy
+    }
+```
+**Figure 4.** *M2, the power coordinator. T9–T12 cover direct allocation, FIFO waiting, capacity release, and grid-limit changes. A reduction releases capacity only after confirmation from the charger hardware.*
+
+Requests and releases from a charger must be validated against its current allocation; duplicate, stale, or excessive messages must not create extra capacity. A request is granted as a whole when its requested capacity is available; otherwise it remains in the FIFO queue. Each charger has at most one outstanding request at a time.
 
 
 ### 3.2 Main scenario with internal interactions (S1)
