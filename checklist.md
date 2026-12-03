@@ -52,10 +52,10 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
 
 ### Etapa 1: Propriedades Temporais, Diagramas e Plano de Testes (Fase 1)
 - [x] **Propriedades Temporais (`SPEC.md` - Secção 2.2):**
-    - [ ] Formalizar `P1` (Segurança: potência total alocada $\le$ limite atual), `P2` (Resposta limitada: carregador em espera recebe potência dentro de `ALLOCATION_LIMIT`, explicitando pressupostos de ambiente), `P3` (Redução de carga: potência reduzida dentro de `SHED_LIMIT` após descida do limite) e `P4` (Robustez/Alarme: falha ou não-confirmação detetada dentro de `FAULT_TIMEOUT`).
-    - [ ] Definir todas as constantes de tempo nomeadas e justificadas no documento.
+    - [x] Formalizar `P1` (Segurança: potência total alocada $\le$ limite atual), `P2` (Resposta limitada: carregador em espera recebe potência dentro de `ALLOCATION_LIMIT`, explicitando pressupostos de ambiente), `P3` (Redução de carga: potência reduzida dentro de `SHED_LIMIT` após descida do limite) e `P4` (Robustez/Alarme: falha ou não-confirmação detetada dentro de `FAULT_TIMEOUT`).
+    - [x] Definir todas as constantes de tempo nomeadas e justificadas no documento.
 - [ ] **Diagrama de Sequência e Máquina de Estados `M1` (`SPEC.md` - Secções 3.2 e 3.3):**
-    - [ ] Desenhar o diagrama de sequência em Mermaid para o cenário principal `S1` (interações completas entre utilizador, hardware, carregadores `A`/`B` e coordenador).
+    - [x] Desenhar o diagrama de sequência em Mermaid para o cenário principal `S1` (interações completas entre utilizador, hardware, carregadores `A`/`B` e coordenador).
     - [ ] Desenhar a máquina de estados `M1: ChargerController` em Mermaid com todas as transições numeradas (`T1..T8`), estados (`Idle`, `WaitingPower`, `Charging`, `Reducing`, `Fault`) e eventos ignorados.
     - [ ] Documentar as decisões de design (`D1..Dn`) e restrições/exclusões (`SPEC.md` - Secções 2.4 e 3.5).
 - [ ] **Plano de Testes (`TEST.md`):**

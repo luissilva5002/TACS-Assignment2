@@ -206,66 +206,49 @@ would replace it behind the same channels, and nothing else would change.
 
 ### 3.2 Main scenario with internal interactions (S1)
 
-Here we expand the diagram of the main journey (J1, section 2.3) with internal participants and interactions.
-Other scenarios (faults, timers, several users at once) are described in words in TEST.md, section 2.
+For this first EV version, S1 is a normal charging session on charger A: a
+vehicle connects, A requests one power step, the coordinator grants it because
+the grid budget permits it, the hardware confirms that the setpoint is
+applied, and the vehicle disconnects after charging. Charger B remains idle.
+This makes explicit the working assumption needed until the EV scenario is
+defined in `TEST.md`. `RequestPower(step)`, `Grant(step)`, `SetPower(step)`,
+`PowerApplied(step)` and `Release(step)` are descriptive message names for the
+interactions; the final vocabulary and log spellings must be fixed in the
+messages table and test plan.
 
 ```mermaid
 sequenceDiagram
-    actor U as user
-    participant HA as door A hardware
-    participant A as door A controller
-    participant I as interlocker
-    participant B as door B controller
-    participant HB as door B hardware
-    Note left of U: t = 0 ms
-    U->>HA: Press
-    HA->>A: Button
-    A->>I: Request
-    I->>A: Granted
-    A->>HA: Motor(Open)
-    A->>A: StartTimer(MOVE_TIMEOUT)
-    HA->>A: FullyOpen
-    A->>HA: Light(Green)
-    A->>A: StartTimer(MAX_OPEN)
-    HA->>U: Green
-    U->>HA: Pass
-    HA->>A: Passed
-    A->>HA: Light(Red)
-    A->>HA: Motor(Close)
-    A->>A: StartTimer(MOVE_TIMEOUT)
-    HA->>U: Red
-    Note left of U: t = 2 500 ms
-    U->>HB: Press
-    HB->>B: Button
-    B->>I: Request
-    Note over I: A holds the token: B is queued
-    HA->>A: Closed
-    A->>A: StopTimer
-    A->>I: Release
-    I->>B: Granted
-    B->>HB: Motor(Open)
-    B->>B: StartTimer(MOVE_TIMEOUT)
-    HB->>B: FullyOpen
-    B->>HB: Light(Green)
-    B->>B: StartTimer(MAX_OPEN)
-    HB->>U: Green
-    U->>HB: Pass
-    HB->>B: Passed
-    B->>HB: Light(Red)
-    B->>HB: Motor(Close)
-    B->>B: StartTimer(MOVE_TIMEOUT)
-    HB->>U: Red
-    HB->>B: Closed
-    B->>B: StopTimer
-    B->>I: Release
-```
-**Figure 4.** *UML sequence diagram showing the main scenario, S1, with the interactions inside the airlock: the doors' hardware and controllers, and the interlocker. The user presses B while A is still closing, so B waits for the token, which A releases once it is closed. The expected log of S1 is copied from this diagram (TEST.md, section 3.3).*
+    actor U as user / vehicle owner
+    participant HA as charger A hardware
+    participant A as ChargerController A
+    participant I as PowerCoordinator
+    participant B as ChargerController B
+    participant HB as charger B hardware
+    participant G as GridHardware
 
-Presses, motor and light commands, and sensor events go between a door and
-its hardware; timers are self-messages, since each door keeps its own (D5). Every
-arrow answers one received before it: the user goes through because the light
-turned green, and the door closes because the user went through. A note
-`t = ...` beside a press gives its time.
+    Note over G,I: Available limit permits at least one power step
+    G->>I: GridLimitChanged(limit)
+    U->>HA: PlugIn
+    HA->>A: Connected
+    A->>I: RequestPower(step)
+    I-->>A: Grant(step)
+    A->>HA: SetPower(step)
+    HA-->>A: PowerApplied(step)
+    Note over U,HA: Vehicle charges at the confirmed setpoint
+    U->>HA: Unplug
+    HA->>A: Disconnected
+    A->>HA: SetPower(0)
+    HA-->>A: PowerApplied(0)
+    A->>I: Release(step)
+    Note over B,HB: No connection or request in S1
+```
+
+**Figure 4.** *Main EV charging scenario S1, showing the user, both charger
+controllers and their hardware, the power coordinator, and the grid hardware.
+The scenario assumes sufficient grid capacity and a successful hardware
+confirmation. The exact message names and the ordering of release versus
+zero-power confirmation are provisional until the EV state machine and test
+plan define them.*
 
 ### 3.3 State machines
 
