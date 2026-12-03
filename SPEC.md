@@ -252,35 +252,50 @@ plan define them.*
 
 ### 3.3 State machines
 
-The state machines describe how each relevant component behaves. In the code,
-each is a decision function: given the state and a message, it returns the
-next state and what to do, with no I/O, threads or clock; the component's
-thread does what was decided (D4). The code can then be reviewed against the
-diagram, transition by transition.
+The state machines define each controller's decisions. A decision function
+maps its current state and one input to a next state and actions; it performs
+no I/O, threading or clock reads. The component thread executes those actions.
 
-**M1: Door controller**
+**M1: ChargerController**
+
+`Charging` includes the interval in which a granted setpoint is awaiting
+hardware confirmation. `Reducing` includes an outstanding lower setpoint or
+zero-power command. The controller starts `FAULT_TIMEOUT` with each setpoint
+command, stops it on a matching confirmation, and releases a power step only
+after zero power is confirmed. These event names and meanings are the initial
+message protocol for this model.
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    state DoorController {
-        [*] --> Closed
-        Closed --> Waiting: T1 Button / Request
-        Waiting --> Opening: T2 Granted / Motor(Open), StartTimer(MOVE_TIMEOUT)
-        Opening --> Open: T3 FullyOpen / Light(Green), StartTimer(MAX_OPEN)
-        Open --> Closing: T4 Passed / Light(Red), Motor(Close), StartTimer(MOVE_TIMEOUT)
-        Open --> Closing: T5 Timeout / Light(Red), Motor(Close), StartTimer(MOVE_TIMEOUT)
-        Closing --> Closed: T6 Closed / StopTimer, Release
-        Opening --> Fault: T7 Timeout / Alarm
-        Closing --> Fault: T8 Timeout / Alarm
-    }
+    [*] --> Idle
+    Idle --> WaitingPower: T1 Connected / RequestPower(step)
+    WaitingPower --> Charging: T2 Grant(step) / SetPower(step), StartTimer(FAULT_TIMEOUT)
+    Charging --> Charging: T3 PowerApplied(step) / StopTimer
+    Charging --> Reducing: T4 ReducePower(target) [0 < target < current] / SetPower(target), StartTimer(FAULT_TIMEOUT)
+    Reducing --> Charging: T5 PowerApplied(target) [target > 0] / StopTimer
+    Charging --> Reducing: T6 Disconnected / SetPower(0), StartTimer(FAULT_TIMEOUT)
+    Reducing --> Idle: T7 PowerApplied(0) [unplugged] / StopTimer, Release(step)
+    WaitingPower --> Fault: T8 HardwareFailure / Alarm
+    Charging --> Fault: T8 Timeout or HardwareFailure / Alarm
+    Reducing --> Fault: T8 Timeout or HardwareFailure / Alarm
+    Fault --> Fault: all inputs ignored (latched)
 ```
-**Figure 5.** *UML state machine diagram M1, of a door controller: its 8 transitions, T1 to T8, each labelled with its id, then event / actions. Every other event is ignored (D6), and `Fault` is latched (D7).*
 
-`Fault` is latched (D7). All other messages with no transition are ignored
-(D6). In particular, a press while the door is opening, open or closing is
-ignored, for simplicity: a user who arrives while the door is closing must
-press again once it is closed.
+**Figure 5.** *M1, the EV charger controller. T1–T8 identify its transitions.
+`Fault` is latched. A timeout or hardware failure raises the alarm; the
+controller does not release power as though an unconfirmed command succeeded.*
+
+Events without a transition are ignored. In `Idle`, ignore `Grant`,
+`PowerApplied`, `ReducePower`, `Disconnected`, `Timeout`, `HardwareFailure`
+and duplicate `Connected`. In `WaitingPower`, ignore duplicate `Connected`,
+`PowerApplied`, `ReducePower` and `Timeout`; the initial protocol assumes a
+charger remains connected while queued, so `Disconnected` is also ignored.
+In `Charging`, ignore `Grant`, duplicate `Connected`, stale confirmations
+for a different setpoint and unsolicited `PowerApplied(0)`. In `Reducing`,
+ignore `Grant`, `Connected`, further `ReducePower` commands while one is
+outstanding, and stale confirmations for a different target. In `Fault`,
+ignore every input; reset is outside this model.
 
 **M2: Interlocker**
 
