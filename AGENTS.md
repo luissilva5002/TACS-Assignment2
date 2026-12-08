@@ -1,67 +1,55 @@
 # Project rules for AI agents
 
-These rules hold for any language. `rust/AGENTS.md` and `java/AGENTS.md` add
-the architecture and the forbidden constructs of each version.
+These rules apply to the EV charging controller in this repository. Read
+`SPEC.md` first and `TEST.md` second; they are the behavioral reference. If
+the implementation and specification disagree, stop and report the mismatch.
+Do not change a requirement just to make a test pass.
 
-Read `SPEC.md` first, then `TEST.md`. They are the reference: if the code and
-the specification disagree, stop and say so, and do not change a property to
-make a test pass.
+## Architecture
 
-## Architecture, in any language
-
-- One component per active object (door, interlocker): a decision function
-  that only decides (no I/O, threads or clock), and a thread that does what
-  was decided.
-- One function starts the system, the hardware included: it creates the
-  queues and starts the threads, and is given the doors' times (D9) and the
-  fake hardware's settings. Components get their queues there, never from each
-  other. It knows nothing of the scenario.
-- The controller uses only the real clock. Running faster than real time is
-  the test driver's job: it gives shorter times, speeds up the environment the
-  same way, and converts the log back.
-- The environment is the users, who play a scenario and talk only to the
-  doors' hardware (D3). The hardware is a fake driver, one thread per door,
-  inside the system. Neither decides for the controller.
-- Only the queues and the run context (the clock, the event log and the stop
-  flag) are shared; SPEC.md, section 3.4, says how each is protected. Every message is
-  logged, in the format of the expected logs.
-- `scenarios/`: scenario files and expected logs (`*.expected.txt`), read by
-  both versions. One test runs every file there: to add a scenario, add its
-  file, and its expected log if its outcome is known.
-- The expected logs are written by the students. Propose changes, but do not
-  edit them unless asked.
+- The system has two charger controllers, A and B, and one power coordinator.
+  Each active component owns its state, one thread and one bounded inbox.
+- Each component has a pure decision function (`onInput`): it maps state and
+  one input message to a next state and actions. It performs no I/O, queue
+  operations, thread management, sleeping, or clock reads. Its thread carries
+  out the actions returned by the decision function.
+- `ChargingSystem.start` creates all bounded queues, wires the components,
+  creates the `RunContext`, and starts controller, coordinator and fake-hardware
+  threads. Components never obtain queues from one another; the system startup
+  is the only place that wires them. The system knows nothing about scenarios.
+- The environment is the vehicle users and grid-limit changes. A scenario
+  driver plays them and interacts only with `ChargerHardware` or
+  `GridHardware`; fake hardware runs inside the system and does not decide for
+  the controllers.
+- The controller uses the real monotonic clock. Tests may run faster by
+  scaling named durations and fake actuation/environment timing together; the
+  controller itself never uses a faster clock.
+- Only bounded message queues and `RunContext` are shared between components.
+  `RunContext` contains only the monotonic clock, synchronized event log, and
+  atomic stop flag. Follow SPEC.md section 3.4 for how each is protected.
+- Log every component message in the exact format defined in SPEC.md section
+  3.1. Scenario inputs and expected logs live in `scenarios/`; expected logs
+  are written from SPEC.md and TEST.md, never copied from program output.
 
 ## Conventions
 
-- One small task at a time. Run every test and the linter before reporting a
-  task as finished, and report any failure as it is.
-- Every timing value is a named constant that matches `SPEC.md` (required
-  times) or `TEST.md` (test and implementation values).
-- Test first: each task starts from a scenario that fails (its file and
-  expected log, from the specification). Implement just enough for it to
-  pass, then refactor with every scenario passing. Never edit an expected log
-  to make a test pass.
-- Every failure found by a test becomes a regression test.
-- A time bound in an expected log (`after 2000 of t1`, `within 2000 of t1`)
-  is a required time of `SPEC.md`, named in a comment (`# P3: MOVE_TIMEOUT`).
-- An expected log is written from the specification: the main scenario's
-  sequence diagram in `SPEC.md`, or the scenario's description in `TEST.md`;
-  never from the program's output. If
-  a test shows they differ, stop and say so: either the code or the
-  specification is wrong.
-- Tests on threads keep wide margins: no scenario may depend on the order of
-  two events less than half a second apart (in the airlock's time); where
-  events happen together, the expected log lists every order allowed.
-- Traceability: every item in `SPEC.md` and `TEST.md` has an id (J1 journeys,
-  A1 and E1 alternative and exception flows, P1 properties, T1 transitions
-  of the state machines, D1 design decisions, S1 scenarios). Code that provides one
-  carries `// Implements: P1`, and a test that checks one carries
-  `// Verifies: P1`. Say which ids each change serves.
+- Every duration is a named constant matching SPEC.md or TEST.md.
+- Work one small task at a time and preserve test-first scenario development:
+  derive the expected log from the specification, observe the relevant test
+  fail for the intended missing behavior, implement, then check all scenarios.
+- Never edit an expected log just to make implementation output pass. If a
+  test exposes disagreement between the implementation, specification, or
+  expected log, stop and identify which artifact needs correction.
+- Thread tests use at least 500 ms between independent scripted events unless
+  the expected log explicitly allows all possible orders.
+- Preserve traceability: requirements and scenarios use their IDs. Code that
+  provides a property includes `// Implements: P1`; a test checking one uses
+  `// Verifies: P1`. State which IDs a change serves.
 
-## Forbidden, in any language
+## Forbidden
 
-- shared state between components other than the clock, the log and the stop
-  flag (send a message instead)
-- unbounded queues
-- sleeping or reading the clock in a decision function
-- any library beyond the standard one and the test framework, without approval
+- Shared mutable component state outside component ownership and
+  `RunContext`; send messages instead.
+- Unbounded queues or any non-approved dependency.
+- Sleeping, reading the clock, or performing I/O inside `onInput`.
+- Editing scenario expected logs based on actual program output.

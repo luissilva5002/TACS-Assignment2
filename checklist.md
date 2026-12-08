@@ -11,16 +11,16 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
 **Foco:** Especificação estrutural/comportamental, esqueleto concorrente em Java, lógica do coordenador de potência e validação de propriedades globais.
 
 ### Etapa 1: Especificação e Contexto do Agente (Fase 1)
-- [ ] **Contexto do Sistema e Requisitos (`SPEC.md` - Secções 1 e 2.1):**
-    - [ ] Escrever a descrição do contexto (2 carregadores `A` e `B`, coordenador de potência, sensores/atuadores de ligação, pedidos de potência em passos fixos e redução de carga).
-    - [ ] Definir as *User Journeys* (`J1`, `J2`, `J3`, `J4`) e os fluxos alternativos/exceção (`A1` espera por orçamento livre, `A2` redução de potência quando o limite global baixa, `E1` falha/timeout de redução).
-- [ ] **Design Estrutural e Mensagens (`SPEC.md` - Secção 3.1):**
-    - [ ] Desenhar o diagrama de comunicação em Mermaid (objetos ativos, threads e caixas de entrada).
-    - [ ] Definir a tabela completa de mensagens (`Messages`) e o formato exato como aparecem no *log* para o `tracecheck`.
-    - [ ] Definir a máquina de estados `M2: PowerCoordinator` em Mermaid com todas as transições numeradas (`T9..Tn`), descrevendo o orçamento em passos fixos e a fila FIFO de espera.
-- [ ] **Regras do Agente (`AGENTS.md` e `java/AGENTS.md`):**
-    - [ ] Adaptar as regras para Java 21+ (uso obrigatório de `ArrayBlockingQueue`, proibição de estado partilhado fora de `RunContext`, funções de decisão `onInput` puras sem I/O/relógio/threads, uso de `SpotBugs`/`Error Prone` ou *warnings* como erros).
-    - [ ] Adaptar as *skills* em `.github/skills/` (`add-scenario`, `derive-expected-log`, `review-state-machine`) do `airlock` para o domínio *EV Charging*.
+- [x] **Contexto do Sistema e Requisitos (`SPEC.md` - Secções 1 e 2.1):**
+    - [x] Escrever a descrição do contexto (2 carregadores `A` e `B`, coordenador de potência, sensores/atuadores de ligação, pedidos de potência em passos fixos e redução de carga).
+    - [x] Definir as *User Journeys* (`J1`, `J2`, `J3`, `J4`) e os fluxos alternativos/exceção (`A1` espera por orçamento livre, `A2` redução de potência quando o limite global baixa, `E1` falha/timeout de redução).
+- [x] **Design Estrutural e Mensagens (`SPEC.md` - Secção 3.1):**
+    - [x] Desenhar o diagrama de comunicação em Mermaid (objetos ativos, threads e caixas de entrada).
+    - [x] Definir a tabela completa de mensagens (`Messages`) e o formato exato como aparecem no *log* para o `tracecheck`.
+    - [x] Definir a máquina de estados `M2: PowerCoordinator` em Mermaid com todas as transições numeradas (`T9..Tn`), descrevendo o orçamento em passos fixos e a fila FIFO de espera.
+- [x] **Regras do Agente (`AGENTS.md` e `java/AGENTS.md`):**
+    - [x] Adaptar as regras para Java 21+ (uso obrigatório de `ArrayBlockingQueue`, proibição de estado partilhado fora de `RunContext`, funções de decisão `onInput` puras sem I/O/relógio/threads, uso de `SpotBugs`/`Error Prone` ou *warnings* como erros).
+    - [x] Adaptar as *skills* em `.github/skills/` (`add-scenario`, `derive-expected-log`, `review-state-machine`) do `airlock` para o domínio *EV Charging*.
 - [ ] **Pull Request 1:** Submeter PR da especificação inicial e aguardar revisão dos colegas.
 
 ### Etapa 2: Infraestrutura Java e Cenário Principal `S1` (Fase 2)

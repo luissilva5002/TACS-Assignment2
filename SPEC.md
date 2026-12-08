@@ -5,21 +5,27 @@ This document specifies the context, requirements and design of the dual-charger
 
 ## 1. Context
 
-A shared electrical connection supplies two charging points, A and B. A `PowerCoordinator` allocates power steps under the current grid limit, and each point applies its assigned setpoint to a connected vehicle (Figure 1).
+A shared electrical connection supplies two electric-vehicle charging points, A and B. Each point has a connection sensor that reports plug-in and unplug events and a controllable power actuator that applies a discrete charging setpoint and confirms the result. A single `PowerCoordinator` owns the shared grid-power budget, allocates it in fixed-size `POWER_STEP` units, and orders reductions when the reported grid limit falls (Figure 1). The users are vehicle owners, represented in tests by a scenario driver that interacts with the charger hardware; users do not call controller or coordinator logic directly.
 
 ```mermaid
 flowchart LR
     Grid[Grid supply] -->|available power limit| Coordinator[PowerCoordinator]
-    Coordinator -->|setpoint A| ChargerA[Charger A]
-    Coordinator -->|setpoint B| ChargerB[Charger B]
-    ChargerA -->|delivered power| VehicleA[Vehicle A]
-    ChargerB -->|delivered power| VehicleB[Vehicle B]
+    Coordinator -->|Grant / ReducePower| ControllerA[ChargerController A]
+    Coordinator -->|Grant / ReducePower| ControllerB[ChargerController B]
+    VehicleA[Vehicle A] -->|plug / unplug| SensorA[Connection sensor A]
+    VehicleB[Vehicle B] -->|plug / unplug| SensorB[Connection sensor B]
+    SensorA -->|Connected / Disconnected| ControllerA
+    SensorB -->|Connected / Disconnected| ControllerB
+    ControllerA -->|SetPower| ActuatorA[Power actuator A]
+    ControllerB -->|SetPower| ActuatorB[Power actuator B]
+    ActuatorA -->|confirmed delivery| VehicleA
+    ActuatorB -->|confirmed delivery| VehicleB
     GridHardware[GridHardware] -. reports limit .-> Coordinator
 ```
 **Figure 1.** *Conceptual view of the EV charging system: two charging points share one grid limit, managed by the coordinator.*
-The system controls two electric vehicle charging bays, A and B. Each bay has a `ChargerController`; a single `PowerCoordinator` manages the power budget shared by both bays. The available grid power is allocated in fixed-size steps. The controllers handle vehicle plug-in and unplug events, request power steps, and apply reductions when instructed by the coordinator.
+The system controls exactly two charging bays, A and B. Each bay has one `ChargerController`, one connection sensor, and one power actuator represented by its `ChargerHardware`; both controllers request and release capacity through one `PowerCoordinator`. The coordinator is the sole owner of the current grid limit, the logical allocation ledger, the physical capacity reserved during outstanding reductions, and the FIFO queue of pending requests. `GridHardware` reports changes to the available grid limit. A charger requests a configured positive number of fixed `POWER_STEP` units on connection; when the coordinator grants them, the controller commands the actuator and waits for confirmation before considering the setpoint active. On disconnection it commands zero, waits for confirmation, then releases the remaining allocation. If the limit drops, the coordinator immediately revises its logical ledger and sends reductions; it does not reuse the physical capacity released by a reduction until the charger confirms it.
 
-`ChargerHardware` and `GridHardware` are fake hardware components. Dedicated threads simulate vehicle connection and disconnection, power delivery, and changes to the grid power limit from timed scenario scripts. The controllers and coordinator are active objects: each runs on its own thread and communicates through bounded blocking queues. The power step size, charger limits, and initial grid limit are supplied by hardware or system configuration. Hardware confirms applied setpoints to the relevant charger controller.
+`ChargerHardware` and `GridHardware` are fake hardware components. Dedicated threads simulate plug-in/unplug sensor reports, setpoint actuation and confirmation, and grid-limit changes from timed scenario scripts. The controllers, coordinator, and each fake hardware component are active objects: each runs on its own thread and has one bounded inbox receiving all of its messages. `ChargingSystem.start` creates and connects those inboxes and starts all component threads. The `POWER_STEP`, each bay's requested number of steps, and the initial grid limit are supplied as start-time configuration. Hardware confirms applied setpoints to the relevant charger controller; confirmation of a coordinator-ordered reduction is then forwarded to the coordinator.
 
 
 ## 2. Requirements
@@ -42,7 +48,7 @@ This section describes the charging behaviors. A vehicle is the user of a bay; g
 | # | Flow | What the system does |
 |---|---|---|
 | A1 | A charger requests a power step but the shared budget cannot currently satisfy it. | The coordinator queues the request in FIFO order and grants it when sufficient capacity becomes available. |
-| A2 | The grid power limit decreases while chargers have allocations. | The coordinator commands reductions until allocated power fits the new limit. The reduction target selection is a system policy and must be documented and applied consistently. Capacity from a reduction becomes available after the charger confirms the new setpoint. |
+| A2 | The grid power limit decreases while chargers have allocations. | The coordinator immediately revises its logical allocation ledger to fit the new limit, then commands physical setpoint reductions. Capacity from a reduction becomes available after the charger confirms the new setpoint. The target selection policy is deterministic and documented in M2. |
 | E1 | A charger fails to apply or confirm a requested power reduction. | If the charger reports failure or does not confirm the change within `FAULT_TIMEOUT`, its controller raises an alarm and enters `Fault`; the unconfirmed reduction is not treated as complete. |
 
 
@@ -73,7 +79,7 @@ the corresponding timed scenarios together.
 |---|---|---|---|
 | P1 | safety | At every point in a run, the sum of power steps granted by the coordinator is less than or equal to the current grid power limit. A lower-limit event updates the coordinator's allocation ledger before it processes another grant; it revokes enough allocation immediately, then the charger hardware applies and confirms that reduction within `SHED_LIMIT` as required by P3. Until confirmation, commanded/delivered power may lag the ledger, and P4 handles a failed or missing confirmation. | Grid overload or protective disconnection (severe). |
 | P2 | bounded response | A charger with an active, continuously pending request for one power step receives that step within `ALLOCATION_LIMIT`, provided the grid limit leaves enough unallocated capacity, the charger remains connected and eligible, and all components and communications continue to operate. Requests are served FIFO; a request cannot be starved by later requests. If capacity is unavailable, the bound starts only when enough capacity becomes available. | A connected vehicle waits indefinitely despite available capacity (medium). |
-| P3 | bounded response | After the coordinator observes a lower grid limit that makes total allocation exceed that limit, it commands sufficient reductions and receives confirmations that bring total allocated power to at most the new limit within `SHED_LIMIT`, assuming connected chargers accept commands and confirm them. During this interval the system issues no grants that increase the excess. | Grid overload persists after a limit reduction (severe). |
+| P3 | bounded response | After the coordinator observes a lower grid limit, it commands sufficient physical setpoint reductions and receives confirmations for all required changes within `SHED_LIMIT`, assuming affected chargers accept commands and confirm them; the resulting delivered power is at most the new limit and agrees with the revised allocation ledger. During this interval the system issues no grants that increase the excess. | Grid overload persists after a limit reduction (severe). |
 | P4 | robustness | For every power-change command, an explicit hardware failure or absence of the expected confirmation is detected and an alarm/fault is raised no later than `FAULT_TIMEOUT` after the command. A confirmation received by the deadline prevents a timeout alarm; once faulted, the affected charger is not treated as having completed the change. | A failed charger is treated as responsive, making the allocation state unsafe or leaving the user unaware (high). |
 
 P1 is a *safety property* over the coordinator's granted-allocation ledger:
@@ -174,24 +180,41 @@ Figure 3 shows the runtime communication structure. Each controller, hardware co
 
 ```mermaid
 flowchart TB
-    users((vehicles / scenario driver))
-    grid["GridHardware (fake, thread)"]
-    hwA["ChargerHardware A (fake, thread)"]
-    hwB["ChargerHardware B (fake, thread)"]
-    ctrlA["ChargerController A (thread)"]
-    ctrlB["ChargerController B (thread)"]
-    coord["PowerCoordinator (thread)"]
+    users((Vehicles / scenario driver))
+    subgraph system[Charging system — one thread and one bounded inbox per active object]
+      grid["GridHardware thread<br/>inbox: GridInput"]
+      hwA["ChargerHardware A thread<br/>inbox: ChargerInput(A)"]
+      hwB["ChargerHardware B thread<br/>inbox: ChargerInput(B)"]
+      ctrlA["ChargerController A thread<br/>inbox: ControllerInput(A)"]
+      ctrlB["ChargerController B thread<br/>inbox: ControllerInput(B)"]
+      coord["PowerCoordinator thread<br/>inbox: CoordinatorInput"]
+      ctx[(RunContext: clock, event log, stop flag)]
+    end
+    start[ChargingSystem.start: create queues and start threads]
+    start -. initializes .-> grid
+    start -. initializes .-> hwA
+    start -. initializes .-> hwB
+    start -. initializes .-> ctrlA
+    start -. initializes .-> ctrlB
+    start -. initializes .-> coord
     users -->|PlugIn, Unplug| hwA
     users -->|PlugIn, Unplug| hwB
+    users -->|GridLimit setting| grid
     hwA -->|Connected, Disconnected, PowerApplied, HardwareFailure| ctrlA
     ctrlA -->|SetPower, Alarm| hwA
     hwB -->|Connected, Disconnected, PowerApplied, HardwareFailure| ctrlB
     ctrlB -->|SetPower, Alarm| hwB
-    ctrlA -->|RequestPower, Release| coord
+    ctrlA -->|RequestPower, Release, ReductionConfirmed, ChargerFaulted| coord
     coord -->|Grant, ReducePower| ctrlA
-    ctrlB -->|RequestPower, Release| coord
+    ctrlB -->|RequestPower, Release, ReductionConfirmed, ChargerFaulted| coord
     coord -->|Grant, ReducePower| ctrlB
     grid -->|GridLimitChanged| coord
+    grid -.-> ctx
+    hwA -.-> ctx
+    hwB -.-> ctx
+    ctrlA -.-> ctx
+    ctrlB -.-> ctx
+    coord -.-> ctx
 ```
 **Figure 3.** *Runtime communication between the scenario-driven vehicle and
 grid inputs, fake hardware threads, charger-controller threads, and the shared
@@ -209,39 +232,53 @@ The system event log records each message at the component boundary. External sc
 | `Grant(step)` | coordinator → charger controller | Grant the requested power steps | `CoordOut(Grant(A, step))` |
 | `SetPower(step)` | charger controller → charger hardware | Apply a charging setpoint; zero means stop delivery | `Out(A, SetPower(step))` |
 | `PowerApplied(step)` | charger hardware → charger controller | Confirm the applied setpoint | `In(A, PowerApplied(step))` |
-| `Release(step)` | charger controller → coordinator | Return capacity after a confirmed setpoint reduction or confirmed zero-power setpoint | `Out(A, Release(step))` |
+| `Release(step)` | charger controller → coordinator | Return its remaining allocation after a zero-power setpoint is confirmed on unplug | `Out(A, Release(step))` |
+| `ReductionConfirmed(from, to)` | charger controller → coordinator | Confirm that a coordinator-ordered lower setpoint has been physically applied | `Out(A, ReductionConfirmed(from, to))` |
 | `GridLimitChanged(limit)` | grid hardware → coordinator | Report the new shared grid limit | `CoordIn(GridLimitChanged(limit))` |
 | `ReducePower(target)` | coordinator → charger controller | Command a lower charging setpoint | `CoordOut(ReducePower(A, target))` |
 | `HardwareFailure` | charger hardware → charger controller | Report a failed setpoint operation | `In(A, HardwareFailure)` |
+| `ChargerFaulted` | charger controller → coordinator | Mark a bay unavailable after a failed or unconfirmed power change; retain any physical capacity reservation | `Out(A, ChargerFaulted)` |
 | `StartTimer(duration)`, `StopTimer` | charger controller → its own timer | Start or cancel the deadline for a hardware confirmation | `Out(A, StartTimer(duration))`, `Out(A, StopTimer)` |
 | `Timeout` | controller timer → charger controller | A required hardware confirmation did not arrive before its deadline | `In(A, Timeout)` |
 | `Alarm` | charger controller → charger hardware | Signal a detected control/hardware fault | `Out(A, Alarm)` |
 
-`A` and `B` identify charger bays. `step`, `target`, and `limit` are non-negative power quantities in the same unit used by the hardware configuration; `step` is an integer multiple of the configured fixed power increment. `CoordIn`/`CoordOut` entries are logged once by the coordinator. Other entries are logged once by the named charger controller. External plug/unplug actions are represented in the component log by their resulting `Connected` or `Disconnected` event.
+`A` and `B` identify charger bays. All power quantities in messages are integer counts of the configured `POWER_STEP`; zero is allowed only for a setpoint/target or a new grid limit. `CoordIn`/`CoordOut` entries are logged once by the coordinator. Other entries are logged once by the named charger controller. External plug/unplug actions are represented in the component log by their resulting `Connected` or `Disconnected` event. A `ReductionConfirmed(from, to)` is sent only after a matching `PowerApplied(to)`; the controller also stops the relevant confirmation timer. A release is sent only after `PowerApplied(0)`.
 
-The coordinator owns the current grid limit, allocated setpoint for each charger, and FIFO queue of pending requests. It grants a request only when the requested steps fit the remaining budget. A charger returns capacity after a lower setpoint is confirmed, including zero on unplug. When the grid limit falls below the current allocation, the coordinator sends reductions according to the configured reduction policy and reuses that capacity only after confirmation.
+The coordinator owns the current grid limit, allocated setpoint for each charger, the physical capacity reserved for unconfirmed reductions, and the FIFO queue of pending requests. It grants a request only when its whole requested quantity fits both the logical limit and unreserved physical capacity. FIFO is strict: if the head request does not fit, later requests are not bypassed. A normal release returns the current logical allocation only after zero is confirmed. On a limit decrease, the coordinator first lowers its allocation ledger enough to satisfy the new limit, then commands the physical changes; capacity reserved for those outstanding changes cannot be granted until confirmation. For deterministic shedding it reduces positive allocations one step at a time in round-robin order A then B, repeating while necessary. A failed/missing confirmation marks that charger unavailable and leaves its capacity reserved.
 
 **M2: PowerCoordinator**
 
-The state machine below captures the coordinator responsibilities. `limit` is the current grid limit; `allocation[A]` and `allocation[B]` are the granted steps; `queue` contains pending requests in arrival order. `ShedPolicy` is a configured rule for selecting reduction targets when the grid limit drops.
+The state machine below captures the coordinator responsibilities. `limit` is the current grid limit; `allocation[A]` and `allocation[B]` are the granted steps; `queue` contains pending requests in arrival order. The deterministic reduction policy is round-robin, one step at a time, starting with A and then B.
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    state Coordinator {
-        state mode <<choice>>
-        [*] --> Active
-        Active --> Active: T9 RequestPower(d, n) [n fits available budget] / allocation[d] += n, Grant(d, n)
-        Active --> Active: T10 RequestPower(d, n) [n does not fit] / enqueue(d, n) at FIFO tail
-        Active --> Active: T11 Release(d, n) / allocation[d] -= n, serve eligible FIFO head(s)
-        Active --> mode: T12 GridLimitChanged(L) / limit = L
-        mode --> Active: [total allocation <= L] / no shedding required
-        mode --> Active: [total allocation > L] / send ReducePower per ShedPolicy
-    }
+    [*] --> Managing
+    Managing --> Managing: T9 RequestPower(d,n) [head absent and n fits] / allocation[d]+=n; Grant(d,n)
+    Managing --> Waiting: T10 RequestPower(d,n) [capacity unavailable or queue nonempty] / enqueue FIFO tail
+    Waiting --> Waiting: T10 RequestPower(d,n) / enqueue FIFO tail
+    Waiting --> Managing: T11 Release(d,n) [valid n=allocation[d], zero confirmed; serving FIFO heads empties queue] / allocation[d]=0; serve FIFO heads that fit
+    Waiting --> Waiting: T11 Release(d,n) [valid release; FIFO remains after serving every head that fits] / subtract allocation; retain strict FIFO order
+    Shedding --> Shedding: T11 Release(d,n) [valid release] / subtract allocation; retain any pending reduction reservation
+    Managing --> Managing: T11 Release(d,n) [valid release] / subtract allocation; serve FIFO head while it fits
+    Shedding --> Shedding: T12 ReductionConfirmed(d,from,to) / free reserved capacity for this command
+    Managing --> Shedding: T13 GridLimitChanged(L) [L < limit] / limit=L; lower ledger before next grant; command round-robin reductions
+    Waiting --> Shedding: T13 GridLimitChanged(L) [L < limit] / limit=L; lower ledger before next grant; command round-robin reductions
+    Shedding --> Shedding: T13 GridLimitChanged(L) [L < limit] / limit=L; revise ledger and reduction targets
+    Managing --> Managing: T14 GridLimitChanged(L) [L >= limit] / limit=L; serve FIFO head while it fits
+    Waiting --> Managing: T14 GridLimitChanged(L) [L >= limit; queue empty after serving eligible heads] / limit=L; serve FIFO heads that fit
+    Waiting --> Waiting: T14 GridLimitChanged(L) [L >= limit; FIFO queue remains] / limit=L; serve FIFO heads that fit
+    Shedding --> Shedding: T14 GridLimitChanged(L) [L >= limit] / limit=L; keep outstanding reservations until confirmation
+    Shedding --> Shedding: T15 ShedProgress [allocation > limit or reserved capacity remains] / command next round-robin reductions if needed
+    Shedding --> Managing: T15 ShedProgress [allocation <= limit and no reservations and queue empty] / finish shedding
+    Shedding --> Waiting: T15 ShedProgress [allocation <= limit and no reservations and queue nonempty] / finish shedding; serve FIFO head while it fits
+    Shedding --> Shedding: T16 ChargerFaulted(d) / mark unavailable; keep physical reservation; never grant it
+    Managing --> Managing: T16 ChargerFaulted(d) / mark unavailable; retain allocation/reservation
+    Waiting --> Waiting: T16 ChargerFaulted(d) / mark unavailable; remove its pending request; retain allocation/reservation
 ```
-**Figure 4.** *M2, the power coordinator. T9–T12 cover direct allocation, FIFO waiting, capacity release, and grid-limit changes. A reduction releases capacity only after confirmation from the charger hardware.*
+**Figure 4. M2: PowerCoordinator.** T9–T10 accept and queue requests; T11 releases confirmed capacity; T12 accounts for a confirmed reduction; T13–T14 apply falling and non-falling limits; T15 continues or completes shedding; T16 quarantines a failed bay. `Managing`, `Waiting`, and `Shedding` describe coordinator work, while `allocation[d]` is the logical allocation and `reserved[d]` is physical capacity not yet confirmed free. `available = max(0, limit - sum(allocation) - sum(reserved))`.
 
-Requests and releases from a charger must be validated against its current allocation; duplicate, stale, or excessive messages must not create extra capacity. A request is granted as a whole when its requested capacity is available; otherwise it remains in the FIFO queue. Each charger has at most one outstanding request at a time.
+Every request is for a positive number of steps and a charger has at most one outstanding request. T9 grants only when the FIFO is empty and the full request fits. Otherwise T10 appends it at the tail. T11 validates releases against the current ledger and serves only FIFO heads that fit; no later request may bypass a head that does not fit. On T13 the coordinator reduces its logical ledger before processing another grant. It reserves each revoked amount until the corresponding `ReductionConfirmed`; that confirmation is T12. After each relevant input, the coordinator locally evaluates `ShedProgress` (T15); this is a decision completion check, not an inter-component message, so it is not separately logged. It issues the next round if more reduction is needed, or leaves `Shedding` once the limit is met and all physical changes are confirmed. If another limit reduction arrives during shedding, T13 revises the desired target but does not send a second command to a charger that already has an outstanding reduction. T16 handles a charger fault without treating an unconfirmed physical change as complete. Messages with stale, duplicate, malformed, or mismatched amounts are logged and ignored; initial grid limits are start-time configuration, while later limit changes use T13/T14.
 
 
 ### 3.2 Main scenario with internal interactions (S1)
@@ -282,7 +319,7 @@ sequenceDiagram
     Note over B,HB: No connection or request in S1
 ```
 
-**Figure 4.** *Main EV charging scenario S1, showing the user, both charger
+**Figure 5.** *Main EV charging scenario S1, showing the user, both charger
 controllers and their hardware, the power coordinator, and the grid hardware.
 The scenario assumes sufficient grid capacity and a successful hardware
 confirmation. Charger B remains idle; charger A releases its allocation only
@@ -311,16 +348,16 @@ stateDiagram-v2
     WaitingPower --> Charging: T2 Grant(step) / SetPower(step), StartTimer(FAULT_TIMEOUT)
     Charging --> Charging: T3 PowerApplied(step) / StopTimer
     Charging --> Reducing: T4 ReducePower(target) [0 < target < current] / SetPower(target), StartTimer(FAULT_TIMEOUT)
-    Reducing --> Charging: T5 PowerApplied(target) [target > 0] / StopTimer
+    Reducing --> Charging: T5 PowerApplied(target) [target > 0] / StopTimer, ReductionConfirmed(current,target)
     Charging --> Reducing: T6 Disconnected / SetPower(0), StartTimer(FAULT_TIMEOUT)
-    Reducing --> Idle: T7 PowerApplied(0) [unplugged] / StopTimer, Release(step)
-    WaitingPower --> Fault: T8 HardwareFailure / Alarm
-    Charging --> Fault: T8 Timeout or HardwareFailure / Alarm
-    Reducing --> Fault: T8 Timeout or HardwareFailure / Alarm
+    Reducing --> Idle: T7 PowerApplied(0) [unplugged] / StopTimer, Release(current)
+    WaitingPower --> Fault: T8 HardwareFailure / Alarm, ChargerFaulted
+    Charging --> Fault: T8 Timeout or HardwareFailure / Alarm, ChargerFaulted
+    Reducing --> Fault: T8 Timeout or HardwareFailure / Alarm, ChargerFaulted
     Fault --> Fault: all inputs ignored (latched)
 ```
 
-**Figure 5.** *M1, the EV charger controller. T1–T8 identify its transitions.
+**Figure 6.** *M1, the EV charger controller. T1–T8 identify its transitions.
 `Fault` is latched. A timeout or hardware failure raises the alarm; the
 controller does not release power as though an unconfirmed command succeeded.*
 
@@ -335,40 +372,15 @@ ignore `Grant`, `Connected`, further `ReducePower` commands while one is
 outstanding, and stale confirmations for a different target. In `Fault`,
 ignore every input; reset is outside this model.
 
-**M2: PowerCoordinator**
-
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> Managing
-    Managing --> Managing: T9 RequestPower(d, step) [available >= step] / allocate, Grant(d, step)
-    Managing --> Waiting: T10 RequestPower(d, step) [available < step] / enqueue FIFO
-    Waiting --> Managing: T11 CapacityAvailable [head request fits] / dequeue head, allocate, Grant
-    Managing --> Shedding: T12 GridLimitChanged(lower) [allocated > lower] / update limit and ledger, send ReducePower
-    Waiting --> Shedding: T13 GridLimitChanged(lower) [allocated > lower] / update limit and ledger, send ReducePower
-    Shedding --> Shedding: T14 ReductionConfirmed [allocated > limit] / record confirmation, continue shedding
-    Shedding --> Managing: T15 ReductionConfirmed [allocated <= limit and queue empty] / finish shedding
-    Shedding --> Waiting: T15 ReductionConfirmed [allocated <= limit and queue nonempty] / finish shedding
-```
-**Figure 6.** *M2, the EV power coordinator. It grants fixed power steps
-while capacity is available, queues unsatisfied requests FIFO, and enters
-`Shedding` after a lower grid limit requires active chargers to reduce power.*
-
-The coordinator owns `limit`, the granted-allocation ledger, the physical
-capacity reserved for pending reductions, and `queue`, the FIFO list of
-chargers waiting for a step. `available` is the capacity eligible for a new
-grant after accounting for the current limit and reserved physical capacity.
-Duplicate requests from a charger already allocated or queued, releases for
-unknown allocations, and reduction confirmations that do not match an
-outstanding command are ignored. Grid-limit changes are processed before any
-subsequent grant so the ledger continues to satisfy P1.
+The coordinator machine M2 is specified in section 3.1 alongside the message
+contract it governs. Its transitions T9–T16 and ignored inputs are part of
+the design conformance review.
 
 ### 3.4 Implementation modules and dependencies
 
 
-Each implementation module is a class in Java and a file in Rust, with the same name (`DoorController` in
-`DoorController.java`, `door_controller.rs` in Rust); so are the functions
-(`onInput` in Java, `on_input` in Rust).
+Each implementation module is a Java class in package `evcharging`, and each
+component exposes the function `onInput` described by its state machine.
 
 A dashed arrow means "uses" (Figure 7). `ChargingSystem` creates the active
 components, their bounded queues and the run context; scenario drivers use the
@@ -411,18 +423,20 @@ for the clock, event log and stop flag, and share immutable message types.*
 #### Table 5. Implementation modules
 | Module | Responsibility | Exposes |
 |---|---|---|
-| `Airlock` | starts the system: creates the queues between the five components, starts their threads, and stops them; knows nothing of the users. The queues are the components' only link: bounded and blocking, and safe for many threads (Java `ArrayBlockingQueue`, Rust `sync_channel`) | `start(timing, hardware config, context)`; its inputs and outputs for the users, the doors' hardware inboxes (`Press`, `Pass`) and the lights and sirens; `stop()` |
-| `DoorController` | one door's controller: the state machine of section 3.3 and its own timer (D5); its state belongs to its thread | the required times `MAX_OPEN`, `MOVE_TIMEOUT`, `RESPONSE_LIMIT`; `Timing`, with `Timing.SPEC` (D9); `State`; the decision function `onInput` (D4); `run`, the door's thread |
-| `Interlocker` | the token and the FIFO queue of waiting doors (D2); its state belongs to its thread | `State`; the decision function `onInput`; `run`, its thread |
-| `DoorHardware` | fake driver of one door's button, motor, sensors, light, siren and passage sensor; passes a press on as `Button`; makes a door stuck when the scenario says so (D3) | `TRAVEL`; `Fault`; `Config` (travel and fault); `run`, its thread |
-| `RunContext` | what the threads of one run share, and helpers for queues and threads. The event log is under a lock (`synchronized` in Java, a `Mutex` in Rust), with the time read inside it, so the log is in time order (the order in which events were logged, which for each message puts its cause first: a message is logged before it is sent and after it is received); the clock's start never changes; the stop flag is an atomic boolean, set by `Airlock.stop` and read by every thread at least every `POLL`. It lives as long as the last thread (in Rust, in an `Arc`) | `now`, `log`, `stop`, `stopped`, `run` (the finished log, `Run`); `send`; `POLL`, `QUEUE`; Java: `queue`, `receive`, `join`; Rust: `spawn`, `join` |
-| `Messages` | the shared vocabulary: every message of section 3.1, and the log entry; immutable data, with no behaviour; depends on nothing | `Door`, `Motion`, `Light`; the messages `DoorIn`, `DoorOut`, `HardwareIn`, `LockIn`, `LockOut` (Java: `Granted`), `Signal`; the log entry `Entry` |
+| `ChargingSystem` | system lifecycle: creates the bounded queues for all active components, starts and stops their threads, and exposes only the fake hardware interfaces needed by the scenario driver; it knows nothing about scenario scripts | `start(initialLimit, requestSteps, hardwareConfig, timing, context)`; hardware input interfaces; `stop()` |
+| `ChargerController` | one bay's M1 state machine, local setpoint and confirmation deadline; its state belongs to its own thread | `State`; pure `onInput(state, message)` (D4); `run`, the controller thread; `ALLOCATION_LIMIT`, `SHED_LIMIT`, `FAULT_TIMEOUT` as start-time values (D9) |
+| `PowerCoordinator` | M2; sole owner of the current grid limit, allocation ledger, physical reservations and FIFO queue | `State`; pure `onInput(state, message)`; `run`, the coordinator thread; deterministic round-robin shedding policy |
+| `ChargerHardware` | one fake driver per bay: connection sensor, setpoint actuator, confirmation, and configured fault injection | `Config`; bounded-inbox `run` thread; scenario-facing `PlugIn` and `Unplug` inputs |
+| `GridHardware` | fake grid-limit sensor; forwards changed limits once and in order | bounded-inbox `run` thread; scenario-facing grid-limit input |
+| `RunContext` | the only shared run data: monotonic clock, synchronized event log, and atomic stop flag. The log reads the clock while appending so recorded order and timestamps agree; stop is set by `ChargingSystem.stop` and observed by every thread | `now`, `log`, `stop`, `stopped`; bounded queue helpers and thread join/lifecycle helpers |
+| `Messages` | immutable message vocabulary and event-log entries from section 3.1 | EV domain records/sealed message types and `Entry`; `toString` renders the exact tracecheck form |
 
-Apart from the queues and the `RunContext`, nothing is shared between threads
-(D1). Each component's `run` is its thread, started by `Airlock.start` and
-ended by `Airlock.stop`. Every message, internal ones included, is logged with
-its time in the `RunContext` (D8), and the doors are given their times when
-the airlock starts (D9).
+Apart from messages in bounded queues and `RunContext`, nothing is shared
+between component threads (D1). Each component's `run` is its thread, started
+by `ChargingSystem.start` and ended by `ChargingSystem.stop`. Every message
+between components is logged with its time in `RunContext` (D8); all timing
+parameters and fake-hardware settings are supplied when the system starts
+(D9).
 
 ### 3.5 Summary of design decisions
 
@@ -440,6 +454,7 @@ the airlock starts (D9).
 | D9 | `ALLOCATION_LIMIT`, `SHED_LIMIT` and `FAULT_TIMEOUT` are start-time parameters. Controllers use the real monotonic clock; tests scale the parameters and fake hardware together. | Keeps time policy out of component logic and lets tests run faster without changing event ordering or logged system time. | P2–P4 |
 | D10 | A grid-limit reduction is processed atomically by the coordinator: it updates the ledger and revokes sufficient allocation before considering another grant, then commands the affected charger hardware to reduce power. | Preserves P1 in the allocation ledger while P3 bounds the physical setpoint response. | P1, P3 |
 | D11 | A reduction updates the allocation ledger immediately when required by a lower grid limit, but the coordinator reserves the corresponding physical capacity until the charger confirms the reduced setpoint (zero for a full release). | Prevents the grid-limit ledger from exceeding the new limit without granting the same physical capacity to another charger before the reduction is applied. | P1–P3 |
+| D12 | The coordinator reduces positive allocations one power step at a time in deterministic round-robin order A then B, repeating until the new limit is met. | Makes shedding outcomes reproducible and shares reductions predictably between both chargers. | P1, P3 |
 
 ### 3.6 Fake hardware
 

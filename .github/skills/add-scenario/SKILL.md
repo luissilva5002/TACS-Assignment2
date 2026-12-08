@@ -1,38 +1,40 @@
 ---
 name: add-scenario
-description: Test first, step 1. Adds the next scenario of TEST.md (a scenario file and its expected log), runs the tests, and checks that the new scenario fails. Use it before implementing any new behaviour. It never changes the controller's code.
+description: Adds one EV charging scenario and an independent expected log from TEST.md and SPEC.md, then runs the Java scenario test to confirm the new behavior is missing. Does not implement controller behavior.
 ---
 
-# Add the next scenario, and see it fail
+# Add an EV charging scenario and observe the test-first failure
 
-You are doing step 1 of the test-first cycle (TEST.md; AGENTS.md). Your job
-ends when the new scenario exists and fails for the right reason. Do not
-implement anything.
+This is the scenario-authoring step of the test-first workflow in `TEST.md`
+and `AGENTS.md`. Stop after confirming that the new scenario fails for the
+intended missing behavior.
 
 ## Steps
 
-1. Read TEST.md, section 2, and find the first scenario in the table that
-   has no file in `scenarios/` yet. If the user named a scenario, use that one.
-2. Write `scenarios/<name>.txt` from the "Inputs" column, in the format of
-   TEST.md, section 3.3. Start the file with a comment that gives the
-   scenario's id and what it checks (journeys, flows, properties).
-3. Write `scenarios/<name>.expected.txt` with the `derive-expected-log`
-   skill, or by following its rules: from SPEC.md and TEST.md only. Never
-   read the controller's code or any actual log for this.
-4. Run the one command (for example `cargo test` or `mvn test`).
-5. Check that the new scenario fails, and read why:
-   - it should fail because the behaviour is missing (a message is missing
-     or out of order, or a time bound is not met);
-   - if it fails because the file cannot be parsed, or the test driver
-     cannot run it, fix the scenario file or the driver, not the expected
-     log, and run again;
-   - if it passes, say so: either the behaviour already exists, or the
-     scenario does not check what TEST.md says. Do not weaken it.
-6. Stop, and report: the two files, the command and its result, and the
-   first difference that tracecheck reported.
+1. Read `TEST.md`, section 2. Use the first scenario S1–S5 that lacks its
+   input and expected-log files, unless the user names a scenario.
+2. Read its setup and actions. Write `scenarios/<name>.txt` in the exact
+   section 3.3 format, beginning with a comment naming S1–S5 and the journeys,
+   flows, properties, and transition IDs it checks.
+3. Read the relevant parts of `SPEC.md`, `TEST.md`, and
+   `tracecheck/README.md`. Derive `scenarios/<name>.expected.txt` independently
+   from those documents and the scenario input. Never inspect implementation
+   code or actual logs while deriving it.
+4. Include the exact EV message spellings from SPEC.md Table 4. Add transition
+   IDs in comments, explicit alternatives for permitted races, and time bounds
+   for ALLOCATION_LIMIT, SHED_LIMIT, and FAULT_TIMEOUT where required.
+5. Run `mvn test` from `java/` and inspect the first tracecheck difference.
+   The test should fail because the specified behavior is not implemented.
+   If parsing or scenario execution fails, fix the scenario or test driver,
+   not the expected behavior. If it passes, report that fact without weakening
+   the scenario.
+6. Stop and report the two scenario files, the test command/result, the first
+   difference, and the IDs covered. Do not implement the controller.
 
 ## Never
 
-- Change the controller's code, the state machines, or another scenario.
-- Copy an actual log (`target/scenarios/*.actual.txt`) into an expected log.
-- Change an expected log so that a test passes.
+- Change `ChargerController`, `PowerCoordinator`, their state machines, or
+  unrelated scenarios as part of this task.
+- Copy `target/scenarios/*.actual.txt` into an expected log.
+- Change an expected log to match the program.
+- Omit a race alternative or a required named time bound to make a test pass.

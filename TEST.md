@@ -3,7 +3,7 @@
 How the specification in [SPEC.md](SPEC.md) is verified: what is tested, and
 when it is enough (sections 1 and 2, independent of the language), and how
 the test environment is built (section 3). IDs (J1–J4, A1–A2, E1, P1–P4,
-T1–T15, S1–S5) refer to SPEC.md and the scenarios below. Each scenario is
+T1–T16, S1–S5) refer to SPEC.md and the scenarios below. Each scenario is
 intended to run the real component threads and compare the resulting event log
 with an expected log derived from the specification.
 
@@ -12,7 +12,7 @@ with an expected log derived from the specification.
 The tests are adequate when:
 
 1. **Coverage.** S1–S5 exercise all journeys J1–J4, alternative flows A1–A2,
-   exception flow E1, and all state-machine transitions T1–T15 in M1 and M2.
+   exception flow E1, and all state-machine transitions T1–T16 in M1 and M2.
    The matrix in section 2 records which scenario exercises each item.
 2. **Property verification.** Every property P1–P4 is challenged. The actual
    log must match the expected log, including ordering and timing bounds.
@@ -70,11 +70,12 @@ logs are converted back to real-system time.
 | M1 T8 — timeout/failure enters latched `Fault` |  |  | ✓ |  |  |
 | M2 T9 — request granted from available budget | ✓ | ✓ |  |  | ✓ |
 | M2 T10 — insufficient-budget request queued |  |  |  | ✓ |  |
-| M2 T11 — available capacity serves FIFO head |  |  |  | ✓ |  |
-| M2 T12 — limit falls while managing, shedding begins |  |  | ✓ |  |  |
-| M2 T13 — limit falls while requests are queued |  |  |  | ✓ |  |
-| M2 T14 — further reduction required after confirmation |  |  | ✓ |  |  |
-| M2 T15 — shedding reaches limit |  |  | ✓ | ✓ |  |
+| M2 T11 — confirmed release serves FIFO head | ✓ |  |  | ✓ |  |
+| M2 T12 — reduction confirmation frees reserved capacity |  |  | ✓ | ✓ |  |
+| M2 T13 — lower limit revises ledger and starts shedding |  |  | ✓ | ✓ |  |
+| M2 T14 — equal/higher limit updates budget and serves FIFO |  | ✓ |  |  |  |
+| M2 T15 — shedding continues or completes after confirmation |  |  | ✓ | ✓ |  |
+| M2 T16 — failed charger is quarantined |  |  | ✓ |  |  |
 
 ### Scenarios
 
@@ -92,13 +93,15 @@ logs are converted back to real-system time.
 
 - **Setup:** grid limit is two `POWER_STEP`s; both chargers are healthy.
 - **Inputs:** connect a vehicle to A at 0 ms and to B at 1,000 ms; each asks
-  for one step. Keep both connected until 5,000 ms after B's confirmation,
+  for one step. Raise the grid limit to three steps at 3,000 ms, after both
+  have been granted. Keep both connected until 5,000 ms after B's confirmation,
   then disconnect them 1,000 ms apart.
 - **Expected behavior:** both receive one step and charge at the same time;
+  the later grid-limit increase is recorded but causes no reduction;
   total allocation equals, but never exceeds, the two-step limit. Each
   confirmation and later release is logged; there are no reductions or alarms.
 - **Transitions:** normal M1 request/grant/confirmation path on both
-  controllers and M2 T9.
+  controllers and M2 T9, T14.
 
 #### S3 — Grid limit reduction and missing zero-power confirmation (A2, E1; P1, P3, P4)
 
@@ -106,14 +109,16 @@ logs are converted back to real-system time.
   steps and both hardware drivers initially respond normally.
 - **Inputs:** lower the grid limit to two steps. After both chargers confirm
   reductions from two steps to one, disconnect A. Configure A's hardware not
-  to confirm its `SetPower(0)` command.
+  to confirm its `SetPower(0)` command (`fault A 3 silent`, because the
+  positive setpoint and reduction are its first two commands).
 - **Expected behavior:** the coordinator revokes two steps in its ledger and
-  orders both reductions. The confirmations bring the allocation to the new
-  limit within `SHED_LIMIT` (P3). A's subsequent zero-power command is not
+  orders both reductions. The confirmations show that physical setpoints now
+  match the revised allocation, at or below the new limit within
+  `SHED_LIMIT` (P3). A's subsequent zero-power command is not
   confirmed; A enters latched `Fault` and raises an alarm no later than
   `FAULT_TIMEOUT`. Its physical capacity is not reused. P1 holds over the
   whole log.
-- **Transitions:** M1 T4, T5, T6 and T8; M2 T12, T14 and T15.
+- **Transitions:** M1 T4, T5, T6 and T8; M2 T12, T13, T15 and T16.
 
 #### S4 — Waiting charger served after a limit reduction and release (J3; A1, A2; P1, P2, P3)
 
@@ -128,7 +133,7 @@ logs are converted back to real-system time.
   coordinator grants B one step within `ALLOCATION_LIMIT` of capacity
   becoming available. Neither ledger allocation nor physical capacity is
   double-counted.
-- **Transitions:** M1 T1–T7 as applicable; M2 T10, T11, T13 and T15.
+- **Transitions:** M1 T1–T7 as applicable; M2 T10–T13 and T15.
 
 #### S5 — Simultaneous requests at A and B (J4; P1, P2)
 
