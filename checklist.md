@@ -63,9 +63,9 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
 
 ### Etapa 2: Oráculos Independentes (`S1`–`S3`) e Implementação de `ChargerController` (Fase 2)
 - [ ] **Escrita *Test-First* dos Cenários `S1`, `S2` e `S3` (antes do código):**
-    - [ ] Escrever `scenarios/s1_normal.txt` e derivar `scenarios/s1_normal.expected.txt` manualmente/via *skill* `derive-expected-log` apenas a partir do `SPEC.md`.
-    - [ ] Escrever `scenarios/s2_both_chargers.txt` e `scenarios/s2_both_chargers.expected.txt` (dois carros a carregar em simultâneo até esgotar o orçamento).
-    - [ ] Escrever `scenarios/s3_power_reduction.txt` e `scenarios/s3_power_reduction.expected.txt` (limite de potência desce a meio do carregamento, forçando redução).
+    - [x] Escrever `scenarios/s1_normal.txt` e derivar `scenarios/s1_normal.expected.txt` manualmente/via *skill* `derive-expected-log` apenas a partir do `SPEC.md`.
+    - [x] Escrever `scenarios/s2_both_chargers.txt` e `scenarios/s2_both_chargers.expected.txt` (dois carros a carregar em simultâneo até esgotar o orçamento).
+    - [x] Escrever `scenarios/s3_power_reduction.txt` e `scenarios/s3_power_reduction.expected.txt` (limite de potência desce a meio do carregamento, forçando redução).
     - [ ] Confirmar que `mvn test` falha antes da implementação (Passo 1 do TDD).
 - [ ] **Implementação de `ChargerController.java`:**
     - [ ] Implementar `ChargerController.onInput` (função pura sem I/O ou relógio) mapeando transição a transição o diagrama `M1` (com comentários `// Implements: P1, P2...`).

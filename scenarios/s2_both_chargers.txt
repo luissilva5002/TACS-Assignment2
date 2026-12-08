@@ -1,0 +1,8 @@
+# S2 — J2/J4, P1; M1 T1–T3, M2 T9/T14
+initial_limit = 2
+actuation = 100
+plug A at 0
+plug B at 1000
+grid_limit 3 at 3000
+unplug A at 6100
+unplug B at 7100
