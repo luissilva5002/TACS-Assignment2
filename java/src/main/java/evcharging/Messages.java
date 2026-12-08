@@ -7,22 +7,21 @@ public final class Messages {
     public enum Bay { A, B }
 
     /** Inbox of a ChargerHardware. */
-    public sealed interface ChargerInput permits PlugIn, Unplug, SetPower, Alarm { }
+    public sealed interface ChargerInput permits PlugIn, Unplug, HardwareCommand { }
 
     /** Inbox of a ChargerController. */
-    public sealed interface ControllerInput permits Connected, Disconnected, Grant,
-            ReducePower, PowerApplied, HardwareFailure, Timeout { }
+    public sealed interface ControllerInput permits Connected, Disconnected, Command,
+            PowerApplied, HardwareFailure, Timeout { }
 
     /** What the coordinator sends to a controller. */
     public sealed interface Command extends ControllerInput permits Grant, ReducePower { }
 
     /** What a ChargerController does. */
-    public sealed interface ControllerOutput permits SetPower, Alarm, RequestPower,
-            Release, ReductionConfirmed, ChargerFaulted, StartTimer, StopTimer { }
+    public sealed interface ControllerOutput permits SetPower, Alarm, ToCoordinator,
+            StartTimer, StopTimer { }
 
     /** The outputs addressed to the coordinator. */
-    public sealed interface ToCoordinator extends ControllerOutput permits RequestPower,
-            Release, ReductionConfirmed, ChargerFaulted { }
+    public sealed interface ToCoordinator extends ControllerOutput permits CoordinatorMessage { }
 
     /** Alias kept for compatibility with ChargerController. */
     public sealed interface CoordinatorMessage extends ToCoordinator permits RequestPower,
