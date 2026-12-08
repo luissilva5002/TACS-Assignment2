@@ -1,0 +1,14 @@
+# S1 — J1, P1/P2; M1 T1–T3, T6–T7; M2 T9, T11
+t1: In(A, Connected)                         # sensor reports plug-in
+Out(A, RequestPower(1))                      # T1
+CoordOut(Grant(A, 1)) within 2000 of t1       # T9; ALLOCATION_LIMIT (P2)
+Out(A, SetPower(1))                          # T2
+Out(A, StartTimer(2000ms))                   # T2; FAULT_TIMEOUT
+In(A, PowerApplied(1))                       # T3
+Out(A, StopTimer)                            # T3
+t2: In(A, Disconnected)                      # sensor reports unplug
+Out(A, SetPower(0))                          # T6
+Out(A, StartTimer(2000ms))                   # T6; FAULT_TIMEOUT
+In(A, PowerApplied(0))                       # T7
+Out(A, StopTimer)                            # T7
+Out(A, Release(1))                           # T7; confirmed release (M2 T11)

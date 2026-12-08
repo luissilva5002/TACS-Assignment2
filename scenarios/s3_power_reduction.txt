@@ -1,0 +1,10 @@
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+initial_limit = 4
+request A = 2
+request B = 2
+actuation = 100
+fault A 3 silent
+plug A at 0
+plug B at 1000
+grid_limit 2 at 3000
+unplug A at 4000

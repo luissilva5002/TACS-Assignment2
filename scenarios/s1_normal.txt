@@ -1,0 +1,5 @@
+# S1 — J1, P1/P2; M1 T1–T3, T6–T7; M2 T9, T11
+initial_limit = 2
+actuation = 100
+plug A at 0
+unplug A at 5100
