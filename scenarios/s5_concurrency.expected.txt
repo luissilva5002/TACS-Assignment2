@@ -1,0 +1,101 @@
+# S5: J4; P1, P2; M1 T1-T3, T6, T7; M2 T9, T11.
+# Derived from SPEC.md and TEST.md section 2. The two chargers' lines may interleave.
+# A granted first, A confirmed first
+...
+t1: Out(A, RequestPower(1))
+...
+CoordOut(Grant(A, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+CoordOut(Grant(B, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+In(A, PowerApplied(1))
+...
+In(B, PowerApplied(1))
+...
+In(A, Disconnected)
+Out(A, SetPower(0))
+Out(A, StartTimer(2000))
+In(A, PowerApplied(0))
+Out(A, StopTimer)
+Out(A, Release(1))
+In(B, Disconnected)
+Out(B, SetPower(0))
+Out(B, StartTimer(2000))
+In(B, PowerApplied(0))
+Out(B, StopTimer)
+Out(B, Release(1))
+or
+# A granted first, B confirmed first
+...
+t1: Out(A, RequestPower(1))
+...
+CoordOut(Grant(A, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+CoordOut(Grant(B, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+In(B, PowerApplied(1))
+...
+In(A, PowerApplied(1))
+...
+In(A, Disconnected)
+Out(A, SetPower(0))
+Out(A, StartTimer(2000))
+In(A, PowerApplied(0))
+Out(A, StopTimer)
+Out(A, Release(1))
+In(B, Disconnected)
+Out(B, SetPower(0))
+Out(B, StartTimer(2000))
+In(B, PowerApplied(0))
+Out(B, StopTimer)
+Out(B, Release(1))
+or
+# B granted first, A confirmed first
+...
+t1: Out(B, RequestPower(1))
+...
+CoordOut(Grant(B, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+CoordOut(Grant(A, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+In(A, PowerApplied(1))
+...
+In(B, PowerApplied(1))
+...
+In(A, Disconnected)
+Out(A, SetPower(0))
+Out(A, StartTimer(2000))
+In(A, PowerApplied(0))
+Out(A, StopTimer)
+Out(A, Release(1))
+In(B, Disconnected)
+Out(B, SetPower(0))
+Out(B, StartTimer(2000))
+In(B, PowerApplied(0))
+Out(B, StopTimer)
+Out(B, Release(1))
+or
+# B granted first, B confirmed first
+...
+t1: Out(B, RequestPower(1))
+...
+CoordOut(Grant(B, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+CoordOut(Grant(A, 1))   within 2000 of t1    # P2: ALLOCATION_LIMIT
+...
+In(B, PowerApplied(1))
+...
+In(A, PowerApplied(1))
+...
+In(A, Disconnected)
+Out(A, SetPower(0))
+Out(A, StartTimer(2000))
+In(A, PowerApplied(0))
+Out(A, StopTimer)
+Out(A, Release(1))
+In(B, Disconnected)
+Out(B, SetPower(0))
+Out(B, StartTimer(2000))
+In(B, PowerApplied(0))
+Out(B, StopTimer)
+Out(B, Release(1))

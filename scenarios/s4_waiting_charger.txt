@@ -1,0 +1,7 @@
+# S4: B waits for capacity while the limit drops, then is served (J3, A1, A2; P1, P2, P3)
+initial_limit = 2
+request A = 2
+plug A at 0
+plug B at 1000
+grid_limit 1 at 2000
+unplug A at 4000
