@@ -149,29 +149,27 @@ logs are converted back to real-system time.
 
 ### 3.1 Test architecture
 
-The tests drive the system from outside, as its users would, and judge it
-only by its log. One test runs every scenario file through the test driver,
-checks P1 over the log, and has the provided tool,
-[`tracecheck`](tracecheck/README.md), compare it with the expected log:
+The tests drive the system from outside and judge it only by its log. One test
+runs every scenario file through the test driver, checks P1 over the log, and
+has [`tracecheck`](tracecheck/README.md) compare it with the expected log.
 
 ```mermaid
 sequenceDiagram
-    participant T as AirlockTest
+    participant T as EvChargingTest
     participant F as scenarios/
     participant R as ScenarioRunner
-    participant A as Airlock
+    participant S as ChargingSystem
     participant C as RunContext
     participant K as tracecheck
     loop each scenario file
-        T->>F: read s1_main.txt, s1_main.expected.txt
+        T->>F: read name.txt
         T->>R: run(scenario, speed)
-        R->>A: start(timing, hardware config, context)
-        loop the users, on the test's thread
-            R->>A: Press, Pass, to a door's hardware
-            A-->>R: Green, Red, Alarm
-            A->>C: log every message, with its time
+        R->>S: start(timing, settings, context)
+        loop scripted actions, on the test's thread
+            R->>S: PlugIn, Unplug, grid limit, to the fake hardware
+            S->>C: log every message, with its time
         end
-        R->>A: stop()
+        R->>S: stop()
         C-->>R: the log
         R-->>T: the log
         Note over T: check P1 over the whole log<br/>write the actual log to target/scenarios/
@@ -182,127 +180,117 @@ sequenceDiagram
 
 | Part | Where | Responsibility |
 |---|---|---|
-| The scenarios | `scenarios/`, shared by both versions | a scenario file and an expected log for each scenario (section 3.3) |
-| The test | `rust/tests/airlock_test.rs`: `every_scenario_file`<br>`java/src/test/java/airlock/AirlockTest.java`: `everyScenarioFile` | runs every scenario file through the test driver; checks P1 over the whole log (`both_doors_open`, `bothDoorsOpen`), since an expected log with gaps cannot; writes the actual log to `target/scenarios/`, and runs `tracecheck` on it; reports which alternative each run of S5 matched |
-| The test driver | `rust/tests/scenario_runner/mod.rs`<br>`java/src/test/java/airlock/ScenarioRunner.java` | reads a scenario file into a `Scenario` (users, times, fault); `run(scenario, speed)` starts the airlock with its times divided by `speed` (section 3.4), plays the users on the calling thread, who talk only to the doors' hardware (section 3.2), stops the airlock, and returns the log in the airlock's time |
-| The checker | `tracecheck/tracecheck.py`, shared by both versions | compares an actual log with its expected log, in order and within the time bounds, and says where they differ; the same tool for any language (Python 3.8 or later, standard library only) |
-| Run every test | in `rust/`: `cargo test` (and `cargo clippy --all-targets`)<br>in `java/`: `mvn test` (compiler warnings are errors) | |
+| Scenarios | `scenarios/` | a scenario file and an expected log for each scenario (section 3.3) |
+| Test | `java/src/test/java/evcharging/EvChargingTest.java` | runs every scenario file; fails if it finds none; checks P1 over the whole log; writes `target/scenarios/<name>.actual.txt`; runs `tracecheck` with `--slack SLACK`; reports which alternative each run matched |
+| Test driver | `java/src/test/java/evcharging/ScenarioRunner.java` | reads a scenario file, starts the system with scaled times, plays the actions, stops the system and returns the log in system time |
+| Checker | `tracecheck/tracecheck.py` | compares an actual log with its expected log, in order and within time bounds (Python 3.8 or later, standard library only) |
+| Run every test | in `java/`: `mvn test` | compiler warnings are errors |
 
-The system is in `src/` (Rust) and `java/src/main/java/airlock/`; the test and
-the test driver, in `tests/` and `java/src/test/java/airlock/`. They use the
-system only through `Airlock.start`, `stop` and the messages; the system
-never uses them (SPEC.md, section 3.4).
+The test and the driver use the system only through `ChargingSystem.start`,
+`stop` and the messages. The system never uses them.
 
-A test in any other language does the same: run the scenarios, write the
-actual logs (section 3.3), and run `tracecheck` on each. It can also be run by
-hand: `python tracecheck/tracecheck.py --dir scenarios rust/target/scenarios`.
+To check by hand:
+`python3 tracecheck/tracecheck.py --dir scenarios java/target/scenarios`.
+With `--dir`, `tracecheck` exits with success when `scenarios/` has no expected
+log, which is why the test must fail if it finds no scenario.
 
 ### 3.2 The fake environment
 
-The test driver plays the users, on the test's thread; they talk only to the
-doors' hardware, a fake that is part of the system (SPEC.md, D3) and moves a
-door in `TRAVEL`, unless the scenario makes it stuck.
+The driver plays the vehicles and the grid on the test's thread. It talks only
+to `ChargerHardware` and `GridHardware`, whose behaviour is in SPEC.md,
+section 3.6.
 
-A scenario describes users, not the system's inputs one by one: each user
-arrives at a given time and has a route, the doors they want to go through, in
-order. A user presses the button of the next door on their route. When a
-door's light turns green, everyone waiting at it, on either side, goes
-through together `walk` later. Once through a door, a user presses the next
-door's button `cross` later. The users are known only to the scenario: the
-system never identifies them, and the log holds only its own events.
-
-A run ends when no user action is still planned and `RESPONSE_LIMIT` + 2 s
-has passed since the last press: long enough for that press to be served or
-to time out, and always finite, even when users never finish their routes
-(S2, S4). The test driver then stops every thread and returns the whole log.
-
-**Limitation: these users never press a button again.** A press while a door
-is closing is ignored, so a user who presses then waits for ever (hence S6's
-long `cross`); a user who reaches an open door too late (S4) stays put. Real
-users would press again.
+- Actions run at their scripted times, measured from the start of the run.
+- Actions with the same time are sent one right after the other, in file order.
+  Their effects may happen in either order (S5).
+- The driver does not wait for the system: a time must leave enough margin for
+  what the scenario expects to have happened before it.
+- The run ends `SETTLE` after the last action. The driver then stops every
+  thread and returns the whole log.
 
 ### 3.3 Scenario files and expected logs
 
-A scenario file (`scenarios/<name>.txt`) has one item per line; text after
-`#` is a comment. The parameters hold for the whole run, wherever they are
-written. A door's movements are counted from the start of the run, openings
-and closings alike: the 1st is its first opening, the 2nd its first closing.
+A scenario file (`scenarios/<name>.txt`) has one item per line. Blank lines are
+allowed and text after `#` is a comment. Words are case-sensitive and separated
+by spaces. Times are in milliseconds of system time, before scaling.
 
-```text
-walk = 1000                # users go through 1000 ms after a light turns green (default 1000)
-cross = 500                # a user presses the next door's button 500 ms after going through one (default 500)
-travel = 1500              # a door takes 1500 ms to move (default TRAVEL, 1000)
-stuck = a 2                # the fault: door A's 2nd movement, its first closing, is never confirmed (default none)
-user 1 at 0 through a b    # user 1 arrives at 0 ms, and goes through A, then B
+```ebnf
+file    = { line } ;
+line    = [ setting | action ] [ "#" comment ] ;
+setting = "initial_limit" "=" steps
+        | "request" bay "=" steps
+        | "actuation" "=" ms
+        | "fault" bay number kind ;
+action  = "plug" bay "at" ms
+        | "unplug" bay "at" ms
+        | "grid_limit" steps "at" ms ;
+bay     = "A" | "B" ;
+kind    = "silent" | "fail" ;
+steps   = integer ;   (* 0 or more; at least 1 after "request" *)
+number  = integer ;   (* 1 or more *)
+ms      = integer ;   (* 0 or more, a multiple of SPEED *)
 ```
 
-Its expected log (`scenarios/<name>.expected.txt`) has one line per arrow to
-or from a controller, in order, as the log prints it (the arrows between the
-users and the hardware are not logged). A line `...` stands for any number of
-messages, and a line `or` separates alternatives; without a final `...`,
-nothing may follow the last line, so the end of the log is checked too. A
-label (`t1:`) names a
-line, and a later line may bound its time from it: `after <ms> of t1` (at
-least) and `within <ms> of t1` (at most, plus `SLACK`), with the required
-time of SPEC.md, section 2.2, named in a comment. The full notation is in
+| Item | Meaning | Default |
+|---|---|---|
+| `initial_limit = n` | grid limit at the start, in power steps | none, required |
+| `request A = n` | steps that controller A asks for when a vehicle connects | 1 |
+| `actuation = ms` | time the charger hardware takes to apply a setpoint | `ACTUATION_TIME` |
+| `fault A k silent` or `fail` | A's k-th `SetPower` gets no reply, or `HardwareFailure` | no fault |
+| `plug A at t`, `unplug A at t` | a vehicle connects or disconnects at `t` | |
+| `grid_limit n at t` | the grid limit becomes `n` at `t` | |
+
+Settings hold for the whole run wherever they are written, and each may appear
+once (for `request` and `fault`, once per bay). Actions are ordered by time, and
+actions with equal times keep their file order. The driver rejects an unknown or
+malformed line, reporting the file and line number. There is no setting for the
+size of a power step, because all values are counted in steps.
+
+Example:
+
+```text
+initial_limit = 3
+request B = 2
+fault B 1 fail          # B's first SetPower reports a failure
+plug B at 0
+unplug B at 4000
+```
+
+An expected log (`scenarios/<name>.expected.txt`) has one line per logged
+message, written exactly as in SPEC.md, Table 4. A line `...` stands for any
+number of messages and a line `or` separates alternatives. Without a final
+`...`, nothing may follow the last line. A label (`t1:`) names a line, and a
+later line may bound its time with `after <ms> of t1` (at least) or
+`within <ms> of t1` (at most, plus `SLACK`). Name the required time of SPEC.md,
+section 2.2, in a comment. The full notation is in
 [tracecheck/README.md](tracecheck/README.md).
 
-The messages, and the form each takes in the log, are in SPEC.md, Table 4.
-To write an expected log, follow the scenario through the state machines
-(SPEC.md, section 3.3): each message a door receives (`In`) is followed by the
-outputs of the transition it triggers, in the order the state machine lists
-them. A door's `Request` is followed by the interlocker's
-`LockOut(Granted(…))` if the token is free, and its `Release` by the next
-door's `LockOut(Granted(…))` if one is waiting; the door's own received
-`Granted` is left out, as Table 4 explains. S1's expected log, complete, is
-the worked example. When only the end of a log matters, start it at the
-first message that shows what the scenario is about, as S2 to S4 do.
+Expected logs are derived from SPEC.md and section 2, never from program output.
 
-```text
-...                                               # only the end of the log is compared
-In(A, Passed)
-Out(A, Light(Red))
-Out(A, Motor(Close))
-t1: Out(A, StartTimer(2000))
-In(B, Button)
-Out(B, Request)
-In(A, Timeout)              after 2000 of t1  within 2000 of t1    # P3: MOVE_TIMEOUT
-Out(A, Alarm)
-```
-
-A scenario whose expected log has alternatives (S5) runs 10 times, the others
-once; `REPEAT=n cargo test` or `REPEAT=n mvn test` runs each n times. The
-scenarios run one after the other, so that they do not delay each other's
-threads. For each, the test writes the actual log to
-`target/scenarios/<name>.actual.txt`, in the format of the expected log with
-each message's time as a comment. Never copy an actual log into an expected
-log (criterion 2).
+A scenario whose expected log has alternatives runs 10 times and the others
+once. `REPEAT=n mvn test` runs each one n times. Scenarios run one after the
+other, so that they do not delay each other's threads. Each actual log has the
+format of an expected log, with each message's time as a comment (`# 120 ms`).
 
 ### 3.4 Testing on real threads
 
-Everything runs on real threads and the real clock, `speed` times faster than
-real time (10). The airlock does not know it (SPEC.md, D9): the run divides
-every time by `speed` (the doors' times, given when the airlock starts, the
-doors' travel and the users' times) and multiplies the times in the log back,
-`StartTimer` durations included, so logs and expected logs are in the
-airlock's time. `speed` must divide 1000.
+Everything runs on real threads and the real clock, `SPEED` times faster than
+real time. The system does not know it (SPEC.md, D9): the driver divides the
+required times, `ACTUATION_TIME` and the action times by `SPEED`, and multiplies
+the times in the log back, `StartTimer` durations included. `SPEED` must divide
+1000.
 
-The operating system decides the schedule, and threads are late by up to a
-few tens of milliseconds, sometimes more. So:
+| Name | Value (system time) | Real time at `SPEED` | Meaning |
+|---|---:|---:|---|
+| `SPEED` | 10 | | acceleration factor |
+| `SLACK` | 500 ms | 50 ms | how late a `within` line may be beyond its bound (`tracecheck --slack`) |
+| `ACTUATION_TIME` | 100 ms | 10 ms | healthy charger hardware: time to apply a setpoint |
+| `SETTLE` | 4 000 ms | 400 ms | wait after the last action: `FAULT_TIMEOUT` plus 2 s |
 
-- Scenarios keep independent events apart, by half a second or more, which
-  makes a change of order unlikely, but not impossible. Where several orders
-  remain possible, the expected log allows each of them, with `or` or with a
-  gap: in S5, a user's press may reach a door just before the other door
-  releases the token, or just after.
-- A `within` bound allows `SLACK` more than the requirement, since threads
-  are late. An `after` bound allows nothing less: a correct timer never fires
-  early. That relies on the implementation logging `StartTimer` before it
-  sets the deadline, as both versions do.
-- The scenarios are the same every time, but their timing is not, so a
-  failure may not repeat: run it again (`REPEAT`), and read its actual log.
+Threads can be late by tens of milliseconds, so:
 
-| Name | Value | Meaning |
-|---|---|---|
-| `TRAVEL` | 1 000 ms | fake hardware: time a door takes to move, unless the scenario file says otherwise |
-| `SLACK` | 500 ms | how late a bounded line may be beyond its bound (`tracecheck --slack`): 50 ms of real time at speed 10, well above the threads' lateness |
+- Independent events are scripted at least 500 ms apart. Where several orders
+  remain possible, the expected log allows each one, with `or` or `...`.
+- A `within` bound allows `SLACK` more than the requirement. An `after` bound
+  allows nothing less, so `StartTimer` is logged before the deadline is set.
+- A failure may not repeat: run it again with `REPEAT` and read the actual log.
