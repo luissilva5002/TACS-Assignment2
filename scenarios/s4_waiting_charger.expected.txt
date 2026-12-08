@@ -1,0 +1,29 @@
+# S4: J3, A1, A2; P1, P2, P3; M1 T1-T7; M2 T9-T13, T15.
+# Derived from SPEC.md (Table 4, M1, M2) and TEST.md section 2.
+In(A, Connected)
+Out(A, RequestPower(2))                       # M1 T1, M2 T9
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))                           # M1 T2
+Out(A, StartTimer(2000))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(1))                       # no capacity: B is queued (A1)
+t1: CoordIn(GridLimitChanged(1))              # M2 T13
+CoordOut(ReducePower(A, 1))
+Out(A, SetPower(1))                           # M1 T4
+Out(A, StartTimer(2000))
+In(A, PowerApplied(1))   within 2000 of t1    # P3: SHED_LIMIT
+Out(A, StopTimer)
+Out(A, ReductionConfirmed(2, 1))              # M1 T5, M2 T12, T15
+In(A, Disconnected)
+Out(A, SetPower(0))                           # M1 T6
+Out(A, StartTimer(2000))
+In(A, PowerApplied(0))
+Out(A, StopTimer)
+t2: Out(A, Release(1))                        # M1 T7, M2 T11: what A still holds
+CoordOut(Grant(B, 1))    within 2000 of t2    # P2: ALLOCATION_LIMIT
+Out(B, SetPower(1))
+Out(B, StartTimer(2000))
+In(B, PowerApplied(1))
+Out(B, StopTimer)

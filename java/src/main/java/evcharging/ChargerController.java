@@ -5,7 +5,9 @@ import static evcharging.Messages.Bay;
 import static evcharging.Messages.ChargerFaulted;
 import static evcharging.Messages.Connected;
 import static evcharging.Messages.ControllerInput;
+import static evcharging.Messages.CoordinatorInput;
 import static evcharging.Messages.Disconnected;
+import static evcharging.Messages.FromCharger;
 import static evcharging.Messages.Grant;
 import static evcharging.Messages.HardwareCommand;
 import static evcharging.Messages.HardwareFailure;
@@ -17,15 +19,15 @@ import static evcharging.Messages.RequestPower;
 import static evcharging.Messages.SendCoordinator;
 import static evcharging.Messages.SendHardware;
 import static evcharging.Messages.SetPower;
-import static evcharging.Messages.StartTimer;
-import static evcharging.Messages.StopTimer;
+import static evcharging.Messages.StartTimerAction;
+import static evcharging.Messages.StopTimerAction;
 import static evcharging.Messages.Timeout;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** One active charger controller, owning its state and thread. */
@@ -53,17 +55,17 @@ public final class ChargerController implements Runnable {
     private final int requestedSteps;
     private final long faultTimeoutNanos;
     private final RunContext context;
-    private final ArrayBlockingQueue<ControllerInput> inbox;
-    private final ArrayBlockingQueue<Messages.CoordinatorMessage> coordinatorInbox;
-    private final ArrayBlockingQueue<HardwareCommand> hardwareInbox;
+    private final BlockingQueue<ControllerInput> inbox;
+    private final BlockingQueue<CoordinatorInput> coordinatorInbox;
+    private final BlockingQueue<? super HardwareCommand> hardwareInbox;
     private State state = State.initial();
     private long deadlineNanos;
     private boolean timerActive;
 
     public ChargerController(Bay bay, int requestedSteps, Duration faultTimeout,
-            RunContext context, ArrayBlockingQueue<ControllerInput> inbox,
-            ArrayBlockingQueue<Messages.CoordinatorMessage> coordinatorInbox,
-            ArrayBlockingQueue<HardwareCommand> hardwareInbox) {
+            RunContext context, BlockingQueue<ControllerInput> inbox,
+            BlockingQueue<CoordinatorInput> coordinatorInbox,
+            BlockingQueue<? super HardwareCommand> hardwareInbox) {
         this.bay = Objects.requireNonNull(bay);
         if (requestedSteps < 1) {
             throw new IllegalArgumentException("requestedSteps must be positive");
@@ -104,7 +106,7 @@ public final class ChargerController implements Runnable {
             case Disconnected ignored -> {
                 if (current.phase() == Phase.CHARGING) {
                     actions.add(new SendHardware(new SetPower(0)));
-                    actions.add(new StartTimer());
+                    actions.add(new StartTimerAction());
                     next = new State(Phase.REDUCING, current.allocation(), 0, true);
                 }
             }
@@ -112,7 +114,7 @@ public final class ChargerController implements Runnable {
                 if (current.phase() == Phase.WAITING_POWER
                         && grant.steps() == requestedSteps) {
                     actions.add(new SendHardware(new SetPower(grant.steps())));
-                    actions.add(new StartTimer());
+                    actions.add(new StartTimerAction());
                     next = new State(Phase.CHARGING, grant.steps(), grant.steps(), false);
                 }
             }
@@ -120,17 +122,17 @@ public final class ChargerController implements Runnable {
                 if (current.phase() == Phase.CHARGING && reduce.target() > 0
                         && reduce.target() < current.allocation()) {
                     actions.add(new SendHardware(new SetPower(reduce.target())));
-                    actions.add(new StartTimer());
+                    actions.add(new StartTimerAction());
                     next = new State(Phase.REDUCING, current.allocation(), reduce.target(), false);
                 }
             }
             case PowerApplied applied -> {
                 if (current.phase() == Phase.CHARGING
                         && applied.steps() == current.target()) {
-                    actions.add(new StopTimer());
+                    actions.add(new StopTimerAction());
                 } else if (current.phase() == Phase.REDUCING
                         && applied.steps() == current.target()) {
-                    actions.add(new StopTimer());
+                    actions.add(new StopTimerAction());
                     if (current.unplugged() && applied.steps() == 0) {
                         actions.add(new SendCoordinator(new Release(current.allocation())));
                         next = State.initial();
@@ -189,7 +191,7 @@ public final class ChargerController implements Runnable {
 
     private ControllerInput nextInput() throws InterruptedException {
         if (!timerActive) {
-            return inbox.take();
+            return inbox.poll(RunContext.POLL.toNanos(), TimeUnit.NANOSECONDS);
         }
         long remaining = deadlineNanos - context.nowNanos();
         if (remaining <= 0) {
@@ -208,23 +210,24 @@ public final class ChargerController implements Runnable {
         switch (action) {
             case SendHardware send -> {
                 context.log("Out(" + bay + ", " + send.message() + ")");
-                if (!hardwareInbox.offer(send.message())) {
+                if (!hardwareInbox.offer(send.message(), 1, TimeUnit.SECONDS) && !context.stopped()) {
                     throw new IllegalStateException("charger hardware inbox is full");
                 }
             }
             case SendCoordinator send -> {
                 context.log("Out(" + bay + ", " + send.message() + ")");
-                if (!coordinatorInbox.offer(send.message())) {
+                if (!coordinatorInbox.offer(new FromCharger(bay, send.message()), 1, TimeUnit.SECONDS)
+                        && !context.stopped()) {
                     throw new IllegalStateException("coordinator inbox is full");
                 }
             }
-            case StartTimer ignored -> {
+            case StartTimerAction ignored -> {
                 context.log("Out(" + bay + ", StartTimer(" +
-                        TimeUnit.NANOSECONDS.toMillis(faultTimeoutNanos) + "ms))");
+                        TimeUnit.NANOSECONDS.toMillis(faultTimeoutNanos) + "))");
                 deadlineNanos = context.nowNanos() + faultTimeoutNanos;
                 timerActive = true;
             }
-            case StopTimer ignored -> {
+            case StopTimerAction ignored -> {
                 context.log("Out(" + bay + ", StopTimer)");
                 timerActive = false;
             }

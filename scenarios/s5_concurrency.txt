@@ -1,0 +1,7 @@
+# S5: simultaneous requests (J4; P1, P2). Runs 10 times.
+initial_limit = 2
+actuation = 500       # both grants come well before the first confirmation
+plug A at 0
+plug B at 0
+unplug A at 6000
+unplug B at 7000
