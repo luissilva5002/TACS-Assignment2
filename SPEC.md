@@ -440,3 +440,52 @@ the airlock starts (D9).
 | D9 | `ALLOCATION_LIMIT`, `SHED_LIMIT` and `FAULT_TIMEOUT` are start-time parameters. Controllers use the real monotonic clock; tests scale the parameters and fake hardware together. | Keeps time policy out of component logic and lets tests run faster without changing event ordering or logged system time. | P2–P4 |
 | D10 | A grid-limit reduction is processed atomically by the coordinator: it updates the ledger and revokes sufficient allocation before considering another grant, then commands the affected charger hardware to reduce power. | Preserves P1 in the allocation ledger while P3 bounds the physical setpoint response. | P1, P3 |
 | D11 | A reduction updates the allocation ledger immediately when required by a lower grid limit, but the coordinator reserves the corresponding physical capacity until the charger confirms the reduced setpoint (zero for a full release). | Prevents the grid-limit ledger from exceeding the new limit without granting the same physical capacity to another charger before the reduction is applied. | P1–P3 |
+
+### 3.6 Fake hardware
+
+`ChargerHardware` (one per bay) and `GridHardware` stand in for real drivers
+(D3, C3). Each runs on its own thread with a bounded inbox, decides nothing for
+the controllers, and writes nothing to the event log: their messages are logged
+by the component that receives them (D8). The scenario driver sends them the
+external actions. The scenario file syntax is in [TEST.md](TEST.md), section 3.3.
+
+#### Table 7. `ChargerHardware`
+
+| Input | From | What the hardware does |
+|---|---|---|
+| `PlugIn` | scenario driver | If the bay is empty: marks it occupied and sends `Connected` at once. Otherwise ignores it. |
+| `Unplug` | scenario driver | If the bay is occupied: marks it empty and sends `Disconnected` at once. Otherwise ignores it. |
+| `SetPower(n)` | controller | Sends `PowerApplied(n)` after `ACTUATION_TIME`, whether or not a vehicle is connected. A new `SetPower` received before that replaces the pending one, which is never confirmed. |
+| `Alarm` | controller | Records the alarm. Sends nothing back. |
+
+The hardware keeps reading its inbox while an actuation is pending: it waits on
+a deadline and does not sleep through it.
+
+**Fault injection.** At most one fault per bay, set at start. It applies to the
+k-th `SetPower` that the bay's hardware receives, counted from 1 over the whole
+run. Other commands behave normally.
+
+| Fault | Behaviour for the k-th `SetPower` |
+|---|---|
+| `silent` | No reply. The controller's `FAULT_TIMEOUT` expires (E1, P4). |
+| `fail` | Sends `HardwareFailure` after `ACTUATION_TIME`, instead of `PowerApplied` (E1, P4). |
+
+#### Table 8. `GridHardware`
+
+| Input | From | What the hardware does |
+|---|---|---|
+| new limit `L` | scenario driver | If `L` differs from the last limit: sends `GridLimitChanged(L)` to the coordinator, once and in order (AS3). Otherwise sends nothing. |
+
+The initial limit is a start-time setting given to both `PowerCoordinator` and
+`GridHardware`. It is not sent as a message and does not appear in the log.
+
+#### Start-time settings
+
+| Setting | Given to | Default |
+|---|---|---|
+| initial grid limit, in power steps | `PowerCoordinator`, `GridHardware` | none (required) |
+| steps requested by each charger | `ChargerController` A and B | 1 |
+| `ACTUATION_TIME` | `ChargerHardware` A and B | value in TEST.md, section 3.4 |
+| fault (command number and kind) | `ChargerHardware` A or B | none |
+
+All power values in messages and logs are whole numbers of power steps.
