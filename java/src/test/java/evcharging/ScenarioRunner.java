@@ -7,7 +7,6 @@ import evcharging.Messages.PlugIn;
 import evcharging.Messages.Unplug;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -52,6 +51,7 @@ final class ScenarioRunner {
         Map<Bay, ChargerHardware.Fault> faults = new EnumMap<>(Bay.class);
         List<Action> actions = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        long lastActionAt = -1;
         for (int i = 0; i < lines.size(); i++) {
             String where = name + ", line " + (i + 1);
             String line = lines.get(i).split("#", 2)[0].strip().replaceAll("\\s+", " ");
@@ -81,11 +81,17 @@ final class ScenarioRunner {
             } else {
                 throw new IllegalArgumentException(where + ": cannot read \"" + line + "\"");
             }
+            if (!actions.isEmpty()) {
+                long actionAt = actions.getLast().at();
+                if (actionAt < lastActionAt) {
+                    throw new IllegalArgumentException(where + ": actions must be ordered by time");
+                }
+                lastActionAt = actionAt;
+            }
         }
         if (initial.isEmpty()) {
             throw new IllegalArgumentException(name + ": initial_limit is required");
         }
-        actions.sort(Comparator.comparingLong(Action::at)); // stable: file order for equal times
         return new Scenario(initial.get(), request, actuation, faults, List.copyOf(actions));
     }
 

@@ -34,17 +34,20 @@ class EnvironmentTest {
                     Optional.of(new ChargerHardware.Fault(2, kind)));
             Thread thread = Thread.ofPlatform()
                     .start(new ChargerHardware(config, inbox, out, context));
-            context.send(inbox, new PlugIn());
-            context.send(inbox, new PlugIn());
-            assertEquals(Optional.of(new Connected()), context.receive(out, WAIT));
-            context.send(inbox, new SetPower(2));
-            assertEquals(Optional.of(new PowerApplied(2)), context.receive(out, WAIT));
-            context.send(inbox, new SetPower(0));
-            Optional<ControllerInput> reply = kind == ChargerHardware.FaultKind.FAIL
-                    ? Optional.of(new HardwareFailure()) : Optional.empty();
-            assertEquals(reply, context.receive(out, WAIT));
-            context.stop();
-            thread.join();
+            try {
+                context.send(inbox, new PlugIn());
+                context.send(inbox, new PlugIn());
+                assertEquals(Optional.of(new Connected()), context.receive(out, WAIT));
+                context.send(inbox, new SetPower(2));
+                assertEquals(Optional.of(new PowerApplied(2)), context.receive(out, WAIT));
+                context.send(inbox, new SetPower(0));
+                Optional<ControllerInput> reply = kind == ChargerHardware.FaultKind.FAIL
+                        ? Optional.of(new HardwareFailure()) : Optional.empty();
+                assertEquals(reply, context.receive(out, WAIT));
+            } finally {
+                context.stop();
+                thread.join();
+            }
         }
     }
 
@@ -54,11 +57,14 @@ class EnvironmentTest {
         BlockingQueue<GridLimit> inbox = RunContext.queue();
         BlockingQueue<CoordinatorInput> out = RunContext.queue();
         Thread thread = Thread.ofPlatform().start(new GridHardware(2, inbox, out, context));
-        context.send(inbox, new GridLimit(2));
-        context.send(inbox, new GridLimit(1));
-        assertEquals(Optional.of(new GridLimitChanged(1)), context.receive(out, WAIT));
-        context.stop();
-        thread.join();
+        try {
+            context.send(inbox, new GridLimit(2));
+            context.send(inbox, new GridLimit(1));
+            assertEquals(Optional.of(new GridLimitChanged(1)), context.receive(out, WAIT));
+        } finally {
+            context.stop();
+            thread.join();
+        }
     }
 
     @Test
@@ -67,7 +73,8 @@ class EnvironmentTest {
                 List.of("plug A at 0"),
                 List.of("initial_limit = 2", "plug C at 0"),
                 List.of("initial_limit = 2", "plug A at 5"),
-                List.of("initial_limit = 2", "initial_limit = 3"))) {
+                List.of("initial_limit = 2", "initial_limit = 3"),
+                List.of("initial_limit = 2", "plug A at 100", "unplug A at 0"))) {
             assertThrows(IllegalArgumentException.class, () -> ScenarioRunner.parse("bad", bad));
         }
     }

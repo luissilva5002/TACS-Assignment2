@@ -49,11 +49,19 @@ public final class ChargerHardware implements Runnable {
     @Override
     public void run() {
         while (!context.stopped()) {
-            context.receive(inbox, waitTime()).ifPresent(this::handle);
-            if (pending.isPresent() && context.now() >= pending.get().deadline()) {
-                context.send(controller, pending.get().reply());
-                pending = Optional.empty();
-            }
+            var input = context.receive(inbox, waitTime());
+            completeIfDue();
+            input.ifPresent(this::handle);
+            completeIfDue();
+        }
+    }
+
+    /** A completed actuation must be reported before a later command replaces it. */
+    private void completeIfDue() {
+        if (pending.isPresent() && context.now() >= pending.get().deadline()) {
+            Pending completed = pending.get();
+            pending = Optional.empty();
+            context.send(controller, completed.reply());
         }
     }
 
