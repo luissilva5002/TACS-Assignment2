@@ -66,13 +66,15 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
     - [x] Escrever `scenarios/s1_normal.txt` e derivar `scenarios/s1_normal.expected.txt` manualmente/via *skill* `derive-expected-log` apenas a partir do `SPEC.md`.
     - [x] Escrever `scenarios/s2_both_chargers.txt` e `scenarios/s2_both_chargers.expected.txt` (dois carros a carregar em simultâneo até esgotar o orçamento).
     - [x] Escrever `scenarios/s3_power_reduction.txt` e `scenarios/s3_power_reduction.expected.txt` (limite de potência desce a meio do carregamento, forçando redução).
-    - [ ] Confirmar que `mvn test` falha antes da implementação (Passo 1 do TDD).
+    - [ ] Confirmar que `mvn test` falha antes da implementação (Passo 1 do TDD; não há registo desta execução).
 - [x] **Implementação de `ChargerController.java`:**
     - [x] Implementar `ChargerController.onInput` (função pura sem I/O ou relógio) mapeando transição a transição o diagrama `M1` (com comentários `// Implements: P1, P2...`).
     - [x] Implementar `ChargerController.run` (thread dedicada, inbox `ArrayBlockingQueue`, gestão do temporizador local por *deadline* sem threads extra).
-- [ ] **Revisão e Logs:**
-    - [ ] Executar `review-state-machine` em `ChargerController.onInput` após cada cenário implementado.
-    - [ ] Registar entradas no `AGENT_LOG.md` (incluindo pelo menos 2 erros do agente rejeitados/corrigidos).
+- [x] **Revisão e Logs:**
+    - [x] Executar `review-state-machine` em `ChargerController.onInput` para os cenários `S1`–`S3`.
+    - [x] Registar entradas no `AGENT_LOG.md` (incluindo pelo menos 2 erros do agente rejeitados/corrigidos).
+
+Nota: o histórico confirma que os oráculos (`52f6955`) foram submetidos antes da implementação do controlador (`41d5d87`). Nesse commit ainda não existia runner executável (`java/src/test/.empty`), por isso não é possível afirmar que `mvn test` tenha falhado antes da implementação. Os restantes itens da Etapa 2 estão concluídos.
 
 ### Etapa 3: Tratamento de Falhas, Testes de Regressão e Fecho
 - [ ] **Refinamento e Edge Cases (`S4` e `S5`):**
