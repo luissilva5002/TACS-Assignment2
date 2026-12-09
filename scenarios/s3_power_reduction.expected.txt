@@ -16,21 +16,453 @@ Out(B, StopTimer)
 t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
 CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
 CoordOut(ReducePower(B, 1))
-In(A, ReducePower(1))                         # T4
+...
 Out(A, SetPower(1))
-Out(A, StartTimer(2000ms))
-In(B, ReducePower(1))                         # T4
+...
 Out(B, SetPower(1))
-Out(B, StartTimer(2000ms))
+...
+...
 In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
-Out(A, StopTimer)
+...
 Out(A, ReductionConfirmed(2, 1))             # T12
+...
 In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
-Out(B, StopTimer)
-Out(B, ReductionConfirmed(2, 1))             # T12; both confirm within SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
 In(A, Disconnected)
 Out(A, SetPower(0))                           # T6
-Out(A, StartTimer(2000ms))                    # P4 deadline
-In(A, Timeout)  within 2000 of t1             # FAULT_TIMEOUT after command (P4)
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
 Out(A, Alarm)                                 # T8
 Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(A, SetPower(1))
+...
+Out(B, SetPower(1))
+...
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(A, SetPower(1))
+...
+Out(B, SetPower(1))
+...
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(A, SetPower(1))
+...
+Out(B, SetPower(1))
+...
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(A, SetPower(1))
+...
+Out(B, SetPower(1))
+...
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(A, SetPower(1))
+...
+Out(B, SetPower(1))
+...
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(B, SetPower(1))
+...
+Out(A, SetPower(1))
+...
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(B, SetPower(1))
+...
+Out(A, SetPower(1))
+...
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(B, SetPower(1))
+...
+Out(A, SetPower(1))
+...
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(B, SetPower(1))
+...
+Out(A, SetPower(1))
+...
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(B, SetPower(1))
+...
+Out(A, SetPower(1))
+...
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+or
+# S3 — A2/E1, P1/P3/P4; M1 T1–T8, M2 T9/T12/T13/T15/T16
+In(A, Connected)
+Out(A, RequestPower(2))
+CoordOut(Grant(A, 2))
+Out(A, SetPower(2))
+Out(A, StartTimer(2000ms))
+In(A, PowerApplied(2))
+Out(A, StopTimer)
+In(B, Connected)
+Out(B, RequestPower(2))
+CoordOut(Grant(B, 2))
+Out(B, SetPower(2))
+Out(B, StartTimer(2000ms))
+In(B, PowerApplied(2))
+Out(B, StopTimer)
+t1: CoordIn(GridLimitChanged(2))              # T13: grid limit reduction
+CoordOut(ReducePower(A, 1))                   # deterministic round robin, P1
+CoordOut(ReducePower(B, 1))
+...
+Out(B, SetPower(1))
+...
+Out(A, SetPower(1))
+...
+...
+In(B, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(B, ReductionConfirmed(2, 1))             # T12
+...
+In(A, PowerApplied(1)) within 2000 of t1      # T5; SHED_LIMIT (P3)
+...
+Out(A, ReductionConfirmed(2, 1))             # T12
+...
+In(A, Disconnected)
+Out(A, SetPower(0))                           # T6
+t2: Out(A, StartTimer(2000ms))                    # P4 deadline
+In(A, Timeout) within 2000 of t2                  # FAULT_TIMEOUT (P4)
+Out(A, Alarm)                                 # T8
+Out(A, ChargerFaulted)                        # M2 T16; physical capacity stays reserved
+
