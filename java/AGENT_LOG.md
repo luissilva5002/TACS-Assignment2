@@ -11,16 +11,35 @@ specification, the scenarios and the tests came to be.
 
 ## Code review checklist
 
-- [ ] Each decision function matches its state machine in SPEC.md 3.3, transition by transition, and ignores every other event
-- [ ] Timing edge cases: `>` or `>=`, and two events less than half a second apart
-- [ ] A late or unexpected message is ignored in every state
-- [ ] The token is released only after the sensor confirms "closed"
-- [ ] Every timer is stopped or replaced when its state is left
-- [ ] No exception swallowed; `InterruptedException` restores the interrupt flag
-- [ ] No unbounded queues, and no shared state between components
-- [ ] Each thread stops when `stopped()` is true, and `send` cannot block for ever
-- [ ] Every `switch` on a message is exhaustive, with no `default`
-- [ ] The change cites the property it serves, and the tag is on the right code
+- [x] `PowerCoordinator.onInput` conforms to M2, T9–T16; ignored duplicate/stale messages leave state unchanged
+- [x] Request grants satisfy the FIFO head and capacity including outstanding physical reservations
+- [x] A late reduction confirmation after `ChargerFaulted` does not release reserved capacity
+- [x] Component queues are bounded; mutable coordinator state stays on its owner thread
+- [x] `onInput` performs no I/O, queue operation, clock read, sleep, or thread operation
+- [x] Coordinator actions log and send messages in the specified format; its inbox loop uses timed polling
+- [x] Java compilation uses `-Xlint:all -Werror`; the system test passes
+
+## EV charging implementation work
+
+| # | Tool and model | Goal | Context given | Prompt summary | Accepted | What was wrong, and how it was detected |
+|---|---|---|---|---|---|---|
+| 20 | Codex, GPT-6 | Complete the EV charging coordinator and resolve the failing scenario suite | `SPEC.md`, `TEST.md`, project instructions, Java implementation and all scenario oracles | "Corrige para todos os testes funcionarem e ficarem consistentes uns com os outros" | Started the missing coordinator thread; implemented the M2 decision function and action runner; aligned log output with Table 4; derived expected traces from the specification and allowed concurrent orders | The starter code created the coordinator inbox but never started its thread. Integration also exposed duplicate log entries and incoming command entries absent from Table 4. Clean test runs identified timer-unit mismatches and allowed cross-thread event interleavings. These were corrected without copying actual output into expected logs. |
+| 21 | Codex, GPT-6 | Finish Pessoa 1, Etapa 2 and review M2 | Assignment, `checklist.md`, `SPEC.md` M2, `review-state-machine` skill, coordinator code and scenario tests | "Verifica o que falta fazer da pessoa 1 etapa 2 e desenvolve tudo" | Configured the EV Maven artifact, completed infrastructure and pure `PowerCoordinator.onInput`, reviewed T9–T16, and updated the Stage 2 checklist | Review found duplicate requests could allocate a bay twice, `Release(0)` could be accepted, and a late reduction confirmation after a fault could free a physical reservation. Guards were added; FIFO service also now uses the specified available-capacity calculation while other reductions are outstanding. Clean repeated scenario tests passed. |
+
+### M2 decision review
+
+| Transition | Required decision | Review result |
+|---|---|---|
+| T9 | Grant only with an empty FIFO and enough unreserved capacity | Conforms; allocation is updated before the grant action |
+| T10 | Otherwise append the eligible request at the FIFO tail | Conforms; duplicate, faulted and non-positive requests are ignored |
+| T11 | Accept only a matching positive release, then serve FIFO heads that fit | Conforms; stale and zero releases are ignored |
+| T12 | Clear only the matching outstanding reduction after confirmation | Conforms; faulted chargers retain their physical reservation |
+| T13 | Lower the limit and revise the logical ledger before another grant | Conforms; reduction actions are produced before service can resume |
+| T14 | Update an equal/higher limit and serve FIFO heads that fit | Conforms; `fits` includes outstanding physical reservations |
+| T15 | Continue shedding or finish and serve eligible FIFO heads | Conforms; evaluated locally after coordinator inputs |
+| T16 | Quarantine a charger and retain its allocation/reservations | Conforms; its queued requests are removed and it cannot be granted |
+
+Ignored input review: stale reduction confirmations and releases, duplicate or invalid requests, and requests to faulted chargers produce no coordinator action or state change. Grid-limit changes are logged once. The decision function works only on immutable snapshots and local copies; queue sends and event-log writes occur in `run`'s action executor.
 | 3 | Claude Code, Opus 5.5 | The same change as entry 28 of the Rust log: `Airlock.start` and `stop` start and end only the two doors and the interlocker; `Scenario.run` starts the airlock, the fake hardware and the users | `Airlock.java`, `Scenario.java`, `Shared.java` | "Why do we need Shared separate from Airlock(Java)/System(Rust)? In Rust could be named Airlock instead of System? Since initialization is in Airlock, could the stop flag be there? And why not make the Airlock so that it doesn't know the Scenario, just provides init and stop?", then "Yes" (to renaming and to start/stop; the stop flag stays in `Shared`, since every thread needs it) | all of it: `Airlock` is now an object holding its threads; `queue()` and `join` moved to `Shared`; `playUsers` is private; about 25 more lines | Nothing found wrong: all 10 tests passed on the first run. Surefire's parallel report files the two `MonitorTest` tests under `DoorLogicTest`; this was already so, and is only the report. |
 | 4 | Claude Code, Opus 5.5 | The same change as entry 30 of the Rust log: `DoorMachine.Timing`, given to `Airlock.start`; `Shared` without `speed` and `real`; `Scenario.run` scales the times, and converts the log and `StartTimer` back | the Rust change | "Instead of using speeds inside the controller, couldn't we just change the timing parameters in the init phase and do the mapping in the scenario / test driver? (as the hardware provided is fake and faster)", then "Yes, that also removes the need for clock management in shared, right?" | all of it | Nothing found wrong: it compiled with no warnings, and all 10 tests passed on the first run. |
 | 5 | Claude Code, Opus 5.5 | Rename `DoorMachine` to `DoorController` and `Hardware` to `DoorHardware`, as in SPEC.md 3.1 | the code and SPEC.md | "Should Java classes be renamed DoorController and DoorHardware, for better readability? Would it make sense to merge messages and shared in the same file…?", then "Ok for the doors, but instead of Runtime, could be EventHandling, MessageHandling, or other name more specific?" | all of it | Nothing found wrong: compiled with no warnings, all 10 tests passed. Earlier log entries keep the old names. |

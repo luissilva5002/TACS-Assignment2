@@ -21,20 +21,20 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
 - [x] **Regras do Agente (`AGENTS.md` e `java/AGENTS.md`):**
     - [x] Adaptar as regras para Java 21+ (uso obrigatório de `ArrayBlockingQueue`, proibição de estado partilhado fora de `RunContext`, funções de decisão `onInput` puras sem I/O/relógio/threads, uso de `SpotBugs`/`Error Prone` ou *warnings* como erros).
     - [x] Adaptar as *skills* em `.github/skills/` (`add-scenario`, `derive-expected-log`, `review-state-machine`) do `airlock` para o domínio *EV Charging*.
-- [ ] **Pull Request 1:** Submeter PR da especificação inicial e aguardar revisão dos colegas.
+- [x] **Pull Request 1:** Submeter PR da especificação inicial e aguardar revisão dos colegas.
 
 ### Etapa 2: Infraestrutura Java e Cenário Principal `S1` (Fase 2)
-- [ ] **Configuração Maven e Núcleo de Execução (`java/`):**
-    - [ ] Configurar `pom.xml` (Java 21+, JUnit 5, análise estática / *compiler warnings as errors*) para correr tudo com `mvn test`.
-    - [ ] Implementar `Messages.java` (todas as mensagens e entradas do *log* `Entry`).
-    - [ ] Implementar `RunContext.java` (relógio monotónico, *event log* protegido por lock, flag atómica `stop`, helpers de fila `ArrayBlockingQueue` com *timeout*).
-    - [ ] Implementar `ChargingSystem.java` (equivalente ao `Airlock.java`: cria as filas limitadas, arranca e pára todas as threads).
-- [ ] **Implementação de `PowerCoordinator.java` (`S1` e `S2`):**
-    - [ ] Implementar `PowerCoordinator.onInput` (função pura) para atribuição de passos de potência quando há orçamento disponível (`S1`) e enfileiramento FIFO quando o orçamento está esgotado (`S2`).
-    - [ ] Implementar `PowerCoordinator.run` (ciclo de leitura da inbox com *poll* e envio de respostas).
-- [ ] **Revisão e Logs:**
-    - [ ] Executar a *skill* `review-state-machine` comparando `PowerCoordinator.onInput` com o diagrama `M2`.
-    - [ ] Registar prompts, decisões e erros corrigidos do agente no `AGENT_LOG.md` (mínimo 2 correções/rejeições documentadas).
+- [x] **Configuração Maven e Núcleo de Execução (`java/`):**
+    - [x] Configurar `pom.xml` (Java 21+, JUnit 5, análise estática / *compiler warnings as errors*) para correr tudo com `mvn test`.
+    - [x] Implementar `Messages.java` (todas as mensagens e entradas do *log* `Entry`).
+    - [x] Implementar `RunContext.java` (relógio monotónico, *event log* protegido por lock, flag atómica `stop`, helpers de fila `ArrayBlockingQueue` com *timeout*).
+    - [x] Implementar `ChargingSystem.java` (equivalente ao `Airlock.java`: cria as filas limitadas, arranca e pára todas as threads).
+- [x] **Implementação de `PowerCoordinator.java` (`S1` e `S2`):**
+    - [x] Implementar `PowerCoordinator.onInput` (função pura) para atribuição de passos de potência quando há orçamento disponível (`S1`) e enfileiramento FIFO quando o orçamento está esgotado (`S2`).
+    - [x] Implementar `PowerCoordinator.run` (ciclo de leitura da inbox com *poll* e envio de respostas).
+- [x] **Revisão e Logs:**
+    - [x] Executar a *skill* `review-state-machine` comparando `PowerCoordinator.onInput` com o diagrama `M2`.
+    - [x] Registar prompts, decisões e erros corrigidos do agente no `AGENT_LOG.md` (mínimo 2 correções/rejeições documentadas).
 
 ### Etapa 3: Redução Dinâmica de Potência (`S3`), Concorrência (`S5`) e Fecho
 - [ ] **Lógica de *Power Shedding* (`S3` e `S4`):**

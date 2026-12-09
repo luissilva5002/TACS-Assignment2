@@ -5,9 +5,9 @@
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>tacs</groupId>
-  <artifactId>airlock-java</artifactId>
+  <artifactId>ev-charging-controller</artifactId>
   <version>1.0</version>
-  <description>Two-door airlock controller: the worked example of TACS Assignment II, in Java.</description>
+  <description>EV charging controller with a shared power limit for TACS Assignment II.</description>
 
   <properties>
     <maven.compiler.release>21</maven.compiler.release>

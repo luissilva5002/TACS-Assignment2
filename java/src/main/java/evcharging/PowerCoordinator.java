@@ -76,6 +76,7 @@ public final class PowerCoordinator implements Runnable {
 
         if (input instanceof GridLimitChanged change) {
             actions.add(new Log("CoordIn(" + change + ")"));
+            if (change.limit() < 0) return new Decision(current, actions);
             limit = change.limit();
             State updated = new State(limit, allocation, reductions, faulted, waiting);
             if (limit < current.limit()) {
@@ -90,33 +91,42 @@ public final class PowerCoordinator implements Runnable {
         Bay bay = from.bay();
         switch (from.message()) {
             case RequestPower request -> {
-                if (!faulted.get(bay)) {
-                    Pending pending = new Pending(bay, request.steps());
-                    State interim = new State(limit, allocation, reductions, faulted, waiting);
-                    if (waiting.isEmpty() && fits(interim, request.steps())) {
-                        return grant(interim, pending, actions);
-                    }
-                    waiting.add(pending);
+                boolean alreadyActive = allocation.get(bay) > 0 || reductions.containsKey(bay)
+                        || waiting.stream().anyMatch(pending -> pending.bay() == bay);
+                if (faulted.get(bay) || alreadyActive || request.steps() <= 0) {
+                    return new Decision(current, List.of());
                 }
+                Pending pending = new Pending(bay, request.steps());
+                State interim = new State(limit, allocation, reductions, faulted, waiting);
+                if (waiting.isEmpty() && fits(interim, request.steps())) {
+                    return grant(interim, pending, actions);
+                }
+                waiting.add(pending);
             }
             case Release release -> {
-                if (release.steps() == allocation.get(bay)) {
-                    allocation.put(bay, 0);
-                    State updated = new State(limit, allocation, reductions, faulted, waiting);
-                    return progress(serve(updated, actions), actions);
+                if (faulted.get(bay) || release.steps() <= 0
+                        || release.steps() != allocation.get(bay)
+                        || reductions.containsKey(bay)) {
+                    return new Decision(current, List.of());
                 }
+                allocation.put(bay, 0);
+                State updated = new State(limit, allocation, reductions, faulted, waiting);
+                return progress(serve(updated, actions), actions);
             }
             case ReductionConfirmed confirmed -> {
                 Reduction outstanding = reductions.get(bay);
-                if (outstanding != null && outstanding.from() == confirmed.from()
-                        && outstanding.to() == confirmed.to()) {
-                    reductions.remove(bay);
-                    State updated = new State(limit, allocation, reductions, faulted, waiting);
-                    updated = shed(updated, actions);
-                    return progress(serve(updated, actions), actions);
+                if (faulted.get(bay) || outstanding == null
+                        || outstanding.from() != confirmed.from()
+                        || outstanding.to() != confirmed.to()) {
+                    return new Decision(current, List.of());
                 }
+                reductions.remove(bay);
+                State updated = new State(limit, allocation, reductions, faulted, waiting);
+                updated = shed(updated, actions);
+                return progress(serve(updated, actions), actions);
             }
             case ChargerFaulted ignored -> {
+                if (faulted.get(bay)) return new Decision(current, List.of());
                 faulted.put(bay, true);
                 waiting.removeIf(pending -> pending.bay() == bay);
             }
@@ -142,7 +152,7 @@ public final class PowerCoordinator implements Runnable {
                 state = withoutHead(state);
                 continue;
             }
-            if (!state.reductions().isEmpty() || !fits(state, head.steps())) return state;
+            if (!fits(state, head.steps())) return state;
             state = withoutHead(state);
             Decision granted = grant(state, head, actions);
             state = granted.state();
