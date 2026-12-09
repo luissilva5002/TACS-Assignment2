@@ -187,6 +187,7 @@ sequenceDiagram
 |---|---|---|
 | Scenarios | `scenarios/` | a scenario file and an expected log for each scenario (section 3.3) |
 | Test | `java/src/test/java/evcharging/EvChargingTest.java` | runs every scenario file; fails if it finds none; checks P1 over the whole log; writes `target/scenarios/<name>.actual.txt`; runs `tracecheck` with `--slack SLACK`; reports which alternative each run matched |
+| M1 regressions | `java/src/test/java/evcharging/ChargerControllerTest.java` | checks the pure decision function ignores duplicate/out-of-order inputs, stops or replaces confirmation deadlines on matching transitions, and latches faults without releasing allocation |
 | Test driver | `java/src/test/java/evcharging/ScenarioRunner.java` | reads a scenario file, starts the system with scaled times, plays the actions, stops the system and returns the log in system time |
 | Checker | `tracecheck/tracecheck.py` | compares an actual log with its expected log, in order and within time bounds (Python 3.8 or later, standard library only) |
 | Run every test | in `java/`: `mvn test` | compiler warnings are errors |

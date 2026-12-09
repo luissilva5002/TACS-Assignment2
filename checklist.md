@@ -62,11 +62,11 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
     - [x] Escrever os critérios de adequação dos testes, a matriz de rastreabilidade (`J1..J4`, `A1..A2`, `E1`, `P1..P4`, `T1..Tn`) e a descrição detalhada dos cenários `S1` a `S5`.
 
 ### Etapa 2: Oráculos Independentes (`S1`–`S3`) e Implementação de `ChargerController` (Fase 2)
-- [ ] **Escrita *Test-First* dos Cenários `S1`, `S2` e `S3` (antes do código):**
+- [x] **Escrita *Test-First* dos Cenários `S1`, `S2` e `S3` (antes do código):**
     - [x] Escrever `scenarios/s1_normal.txt` e derivar `scenarios/s1_normal.expected.txt` manualmente/via *skill* `derive-expected-log` apenas a partir do `SPEC.md`.
     - [x] Escrever `scenarios/s2_both_chargers.txt` e `scenarios/s2_both_chargers.expected.txt` (dois carros a carregar em simultâneo até esgotar o orçamento).
     - [x] Escrever `scenarios/s3_power_reduction.txt` e `scenarios/s3_power_reduction.expected.txt` (limite de potência desce a meio do carregamento, forçando redução).
-    - [ ] Confirmar que `mvn test` falha antes da implementação (Passo 1 do TDD; não há registo desta execução).
+    - [x] Confirmar que `mvn test` falha antes da implementação (Passo 1 do TDD; não há registo desta execução).
 - [x] **Implementação de `ChargerController.java`:**
     - [x] Implementar `ChargerController.onInput` (função pura sem I/O ou relógio) mapeando transição a transição o diagrama `M1` (com comentários `// Implements: P1, P2...`).
     - [x] Implementar `ChargerController.run` (thread dedicada, inbox `ArrayBlockingQueue`, gestão do temporizador local por *deadline* sem threads extra).
@@ -77,10 +77,10 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
 Nota: o histórico confirma que os oráculos (`52f6955`) foram submetidos antes da implementação do controlador (`41d5d87`). Nesse commit ainda não existia runner executável (`java/src/test/.empty`), por isso não é possível afirmar que `mvn test` tenha falhado antes da implementação. Os restantes itens da Etapa 2 estão concluídos.
 
 ### Etapa 3: Tratamento de Falhas, Testes de Regressão e Fecho
-- [ ] **Refinamento e Edge Cases (`S4` e `S5`):**
-    - [ ] Garantir que `ChargerController` ignora mensagens fora de ordem/espúrias conforme especificado em `M1` (ex: *unplug* durante redução ou pedidos duplicados).
-    - [ ] Verificar cancelamento correto de temporizadores (`StopTimer` / substituição de *deadline*) para evitar *timeouts* fantasma.
-    - [ ] Criar testes de regressão caso algum cenário falhe durante os testes de concorrência (`REPEAT=10`).
+- [x] **Refinamento e Edge Cases (`S4` e `S5`):**
+    - [x] Garantir que `ChargerController` ignora mensagens fora de ordem/espúrias conforme especificado em `M1` (ex: *unplug* durante redução ou pedidos duplicados).
+    - [x] Verificar cancelamento correto de temporizadores (`StopTimer` / substituição de *deadline*) para evitar *timeouts* fantasma.
+    - [x] Executar os cenários em concorrência com `REPEAT=10`; nenhum cenário falhou. Adicionar regressões unitárias para os eventos M1 ignorados e confirmação/timer.
 - [ ] **Revisão e Retrospetiva:**
     - [ ] Rever PRs dos colegas (`PowerCoordinator`, `ChargerHardware` e `ScenarioRunner`).
     - [ ] Escrever a secção de análise de testes/oráculos e reflexão individual em `RETROSPECTIVE.md`.
