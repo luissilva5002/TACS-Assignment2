@@ -1,0 +1,220 @@
+package evcharging;
+
+import evcharging.Messages.Bay;
+import evcharging.Messages.ChargerFaulted;
+import evcharging.Messages.CoordinatorInput;
+import evcharging.Messages.FromCharger;
+import evcharging.Messages.GridLimitChanged;
+import evcharging.Messages.Grant;
+import evcharging.Messages.ReducePower;
+import evcharging.Messages.ReductionConfirmed;
+import evcharging.Messages.Release;
+import evcharging.Messages.RequestPower;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.BlockingQueue;
+
+/** Sole owner of the grid allocation ledger and pending request FIFO. Implements: P1, P2, P3; M2. */
+public final class PowerCoordinator implements Runnable {
+    public record Pending(Bay bay, int steps) { }
+    public record Reduction(int from, int to) { }
+
+    public record State(int limit, Map<Bay, Integer> allocation, Map<Bay, Reduction> reductions,
+            Map<Bay, Boolean> faulted, List<Pending> waiting) {
+        public State {
+            allocation = Map.copyOf(allocation);
+            reductions = Map.copyOf(reductions);
+            faulted = Map.copyOf(faulted);
+            waiting = List.copyOf(waiting);
+        }
+
+        public static State initial(int limit) {
+            var allocation = new EnumMap<Bay, Integer>(Bay.class);
+            var faulted = new EnumMap<Bay, Boolean>(Bay.class);
+            for (Bay bay : Bay.values()) {
+                allocation.put(bay, 0);
+                faulted.put(bay, false);
+            }
+            return new State(limit, allocation, Map.of(), faulted, List.of());
+        }
+    }
+
+    public sealed interface Action permits Log, Send { }
+    public record Log(String text) implements Action { }
+    public record Send(Bay bay, Messages.ControllerInput message) implements Action { }
+    public record Decision(State state, List<Action> actions) {
+        public Decision { actions = List.copyOf(actions); }
+    }
+
+    private final BlockingQueue<CoordinatorInput> inbox;
+    private final Map<Bay, BlockingQueue<Messages.ControllerInput>> controllers;
+    private final RunContext context;
+    private State state;
+
+    public PowerCoordinator(int initialLimit, BlockingQueue<CoordinatorInput> inbox,
+            Map<Bay, BlockingQueue<Messages.ControllerInput>> controllers, RunContext context) {
+        if (initialLimit < 0) throw new IllegalArgumentException("initialLimit must be nonnegative");
+        this.state = State.initial(initialLimit);
+        this.inbox = Objects.requireNonNull(inbox);
+        this.controllers = Map.copyOf(controllers);
+        this.context = Objects.requireNonNull(context);
+    }
+
+    /** Implements: P1, P2, P3; maps one input to state and actions without I/O. */
+    public static Decision onInput(State current, CoordinatorInput input) {
+        Objects.requireNonNull(current);
+        Objects.requireNonNull(input);
+        var allocation = copy(current.allocation());
+        var reductions = copy(current.reductions());
+        var faulted = copy(current.faulted());
+        var waiting = new ArrayList<>(current.waiting());
+        var actions = new ArrayList<Action>();
+        int limit = current.limit();
+
+        if (input instanceof GridLimitChanged change) {
+            actions.add(new Log("CoordIn(" + change + ")"));
+            limit = change.limit();
+            State updated = new State(limit, allocation, reductions, faulted, waiting);
+            if (limit < current.limit()) {
+                updated = shed(updated, actions);
+            } else {
+                updated = serve(updated, actions);
+            }
+            return progress(updated, actions);
+        }
+
+        FromCharger from = (FromCharger) input;
+        Bay bay = from.bay();
+        switch (from.message()) {
+            case RequestPower request -> {
+                if (!faulted.get(bay)) {
+                    Pending pending = new Pending(bay, request.steps());
+                    State interim = new State(limit, allocation, reductions, faulted, waiting);
+                    if (waiting.isEmpty() && fits(interim, request.steps())) {
+                        return grant(interim, pending, actions);
+                    }
+                    waiting.add(pending);
+                }
+            }
+            case Release release -> {
+                if (release.steps() == allocation.get(bay)) {
+                    allocation.put(bay, 0);
+                    State updated = new State(limit, allocation, reductions, faulted, waiting);
+                    return progress(serve(updated, actions), actions);
+                }
+            }
+            case ReductionConfirmed confirmed -> {
+                Reduction outstanding = reductions.get(bay);
+                if (outstanding != null && outstanding.from() == confirmed.from()
+                        && outstanding.to() == confirmed.to()) {
+                    reductions.remove(bay);
+                    State updated = new State(limit, allocation, reductions, faulted, waiting);
+                    updated = shed(updated, actions);
+                    return progress(serve(updated, actions), actions);
+                }
+            }
+            case ChargerFaulted ignored -> {
+                faulted.put(bay, true);
+                waiting.removeIf(pending -> pending.bay() == bay);
+            }
+        }
+        State unchangedOrUpdated = new State(limit, allocation, reductions, faulted, waiting);
+        return progress(unchangedOrUpdated, actions);
+    }
+
+    private static Decision grant(State current, Pending pending, List<Action> actions) {
+        var allocation = copy(current.allocation());
+        allocation.merge(pending.bay(), pending.steps(), Integer::sum);
+        actions.add(new Log("CoordOut(Grant(" + pending.bay() + ", " + pending.steps() + "))"));
+        actions.add(new Send(pending.bay(), new Grant(pending.steps())));
+        return new Decision(new State(current.limit(), allocation, current.reductions(),
+                current.faulted(), current.waiting()), actions);
+    }
+
+    private static State serve(State current, List<Action> actions) {
+        State state = current;
+        while (!state.waiting().isEmpty()) {
+            Pending head = state.waiting().getFirst();
+            if (state.faulted().get(head.bay())) {
+                state = withoutHead(state);
+                continue;
+            }
+            if (!state.reductions().isEmpty() || !fits(state, head.steps())) return state;
+            state = withoutHead(state);
+            Decision granted = grant(state, head, actions);
+            state = granted.state();
+        }
+        return state;
+    }
+
+    private static State withoutHead(State state) {
+        return new State(state.limit(), state.allocation(), state.reductions(), state.faulted(),
+                state.waiting().subList(1, state.waiting().size()));
+    }
+
+    private static State shed(State current, List<Action> actions) {
+        State state = current;
+        while (total(state.allocation()) > state.limit()) {
+            boolean changed = false;
+            var allocation = copy(state.allocation());
+            var reductions = copy(state.reductions());
+            for (Bay bay : Bay.values()) {
+                if (total(allocation) <= state.limit()) break;
+                int value = allocation.get(bay);
+                if (value <= 0 || reductions.containsKey(bay) || state.faulted().get(bay)) continue;
+                int target = value - 1;
+                allocation.put(bay, target);
+                reductions.put(bay, new Reduction(value, target));
+                actions.add(new Log("CoordOut(ReducePower(" + bay + ", " + target + "))"));
+                actions.add(new Send(bay, new ReducePower(target)));
+                changed = true;
+            }
+            if (!changed) return state;
+            state = new State(state.limit(), allocation, reductions, state.faulted(), state.waiting());
+        }
+        return state;
+    }
+
+    private static Decision progress(State current, List<Action> actions) {
+        State state = shed(current, actions);
+        state = serve(state, actions);
+        return new Decision(state, actions);
+    }
+
+    private static boolean fits(State state, int steps) {
+        int reserved = state.reductions().values().stream()
+                .mapToInt(reduction -> reduction.from() - reduction.to()).sum();
+        return total(state.allocation()) + reserved + steps <= state.limit();
+    }
+
+    private static int total(Map<Bay, Integer> allocation) {
+        return allocation.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    private static <V> EnumMap<Bay, V> copy(Map<Bay, V> source) {
+        var copy = new EnumMap<Bay, V>(Bay.class);
+        copy.putAll(source);
+        return copy;
+    }
+
+    @Override public void run() {
+        while (!context.stopped()) {
+            context.receive(inbox, RunContext.POLL).ifPresent(input -> {
+                Decision decision = onInput(state, input);
+                state = decision.state();
+                for (Action action : decision.actions()) execute(action);
+            });
+        }
+    }
+
+    private void execute(Action action) {
+        switch (action) {
+            case Log log -> context.log(log.text());
+            case Send send -> context.send(controllers.get(send.bay()), send.message());
+        }
+    }
+}
+

@@ -172,7 +172,9 @@ public final class ChargerController implements Runnable {
             try {
                 ControllerInput input = nextInput();
                 if (input != null) {
-                    context.log("In(" + bay + ", " + input + ")");
+                    if (!(input instanceof Grant) && !(input instanceof ReducePower)) {
+                        context.log("In(" + bay + ", " + input + ")");
+                    }
                     Decision decision = onInput(state, input, requestedSteps);
                     state = decision.state();
                     if (state.phase() == Phase.FAULT) {
