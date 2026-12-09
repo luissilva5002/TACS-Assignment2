@@ -1,3 +1,11 @@
+## Person 1
+
+I couldn't give two quacks about this project, but I've learned that agents work well by scaling in an ordered manner: we had an initial checklist based on the template project, which eased the generation of `SPEC.md` and `TEST.md`, which then allowed a well-defined generation of code for the assignment.
+
+The only major mistake I spotted from the agent was during the early stage of `SPEC.md`, where it directly wrote in multiple places that there was missing information in `README.md`, rather than consulting the situation first.
+
+We do not specify a proper abstraction for real hardware (providing instead a standalone simulator) since it may depend heavily on the hardware specification from which middleware could be created. As an improvement, I believe that `SPEC.md` could be smaller by reducing repetitions and other potentially redundant specifications, since its size likely slowed down the agent.
+
 ## Person 2 - test and oracle analysis, individual reflection
 
 I wrote the expected logs for S1–S3 before the `ChargerController` implementation was committed. The commit history shows the scenario files and oracles in `52f6955`, followed by the controller in `41d5d87`. The logs came from the specification: S1 checks a normal grant, confirmation, disconnect and release; S2 checks two chargers sharing the limit and a later limit increase; S3 checks reductions and the missing zero-power confirmation, timeout and fault. These traces make message ordering, setpoints, releases and alarms visible. The test harness was not present with the scenario commit, so I cannot claim there was a recorded failing test run before implementation.

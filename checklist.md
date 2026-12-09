@@ -42,8 +42,8 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
     - [x] Tratar timeouts/falhas caso um carregador não confirme a redução dentro do limite temporal (`E1`).
 - [ ] **Verificação Global de Propriedades e CI:**
     - [x] Implementar no teste JUnit a verificação contínua da propriedade de segurança `P1` ao longo de todo o *log* (garantir que a soma de potência alocada nunca excede o limite vigente em nenhum instante, mesmo nos intervalos `...`).
-    - [ ] Rever PRs dos colegas (especialmente `ChargerController` e `ScenarioRunner`).
-    - [ ] Escrever a secção de arquitetura/decisões e reflexão individual em `RETROSPECTIVE.md`.
+    - [x] Rever PRs dos colegas (especialmente `ChargerController` e `ScenarioRunner`).
+    - [x] Escrever a secção de arquitetura/decisões e reflexão individual em `RETROSPECTIVE.md`.
 
 ---
 
