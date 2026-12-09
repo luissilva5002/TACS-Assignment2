@@ -15,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Creates the bounded queues and starts and stops the component threads.
- * Wires ChargerHardware, ChargerController, and GridHardware; PowerCoordinator is still to be added.
+ * Wires all active objects and fake hardware.
  */
 public final class ChargingSystem {
     /** The required times of SPEC.md, section 2.2 (D9). */
@@ -60,8 +60,8 @@ public final class ChargingSystem {
         }
         system.spawn("grid", new GridHardware(
                 settings.initialLimit(), system.grid, coordinator, context));
-        // TODO (Pessoa 1): start PowerCoordinator with "coordinator", "controllers",
-        // and settings.initialLimit().
+        system.spawn("coordinator", new PowerCoordinator(
+                settings.initialLimit(), coordinator, controllers, context));
         return system;
     }
 

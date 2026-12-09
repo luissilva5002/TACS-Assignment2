@@ -144,7 +144,7 @@ final class ScenarioRunner {
 
     private static String inSystemTime(Entry entry) {
         String text = TIMER.matcher(entry.text()).replaceAll(
-                r -> "StartTimer(" + Long.parseLong(r.group(1)) * SPEED + ")");
+                r -> "StartTimer(" + Long.parseLong(r.group(1)) * SPEED + "ms)");
         return text + "  # " + entry.nanos() * SPEED / 1_000_000 + " ms";
     }
 }
