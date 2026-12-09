@@ -86,4 +86,15 @@ class EnvironmentTest {
         assertTrue(EvChargingTest.p1Violation(2, log).isPresent());
         assertTrue(EvChargingTest.p1Violation(3, log).isEmpty());
     }
+
+    @Test
+    // Verifies: P1 is replayed after each ledger event, including releases.
+    void p1RejectsReleaseLargerThanTheRemainingAllocation() {
+        List<String> log = List.of(
+                "CoordOut(Grant(A, 2))",
+                "CoordIn(GridLimitChanged(1))",
+                "CoordOut(ReducePower(A, 1))",
+                "Out(A, Release(2))");
+        assertTrue(EvChargingTest.p1Violation(2, log).isPresent());
+    }
 }

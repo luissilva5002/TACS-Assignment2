@@ -81,6 +81,19 @@ class ChargerControllerTest {
     }
 
     @Test
+    // Verifies: M1 T4 allows the coordinator to shed the last allocated step to zero.
+    void reductionToZeroStartsHardwareConfirmation() {
+        ChargerController.State charging = new ChargerController.State(
+                ChargerController.Phase.CHARGING, 1, 1, false);
+        ChargerController.State reducing = new ChargerController.State(
+                ChargerController.Phase.REDUCING, 1, 0, false);
+
+        assertEquals(new ChargerController.Decision(reducing,
+                        List.of(new SendHardware(new SetPower(0)), new StartTimerAction())),
+                ChargerController.onInput(charging, new ReducePower(0), 1));
+    }
+
+    @Test
     // Verifies: M1 T5, the matching reduction is reported only after confirmation.
     void reducingConfirmationStopsTimerAndReportsTheAppliedChange() {
         ChargerController.State state = new ChargerController.State(
@@ -91,6 +104,21 @@ class ChargerControllerTest {
         assertEquals(new ChargerController.Decision(next, List.of(new StopTimerAction(),
                         new SendCoordinator(new ReductionConfirmed(2, 1)))),
                 ChargerController.onInput(state, new PowerApplied(1), REQUESTED_STEPS));
+    }
+
+    @Test
+    // Verifies: M1 T4/T5, zero-setpoint shedding returns the connected charger to FIFO waiting.
+    void confirmedZeroReductionRequeuesConnectedCharger() {
+        ChargerController.State state = new ChargerController.State(
+                ChargerController.Phase.REDUCING, 2, 0, false);
+        ChargerController.State waiting = new ChargerController.State(
+                ChargerController.Phase.WAITING_POWER, 0, 0, false);
+
+        assertEquals(new ChargerController.Decision(waiting, List.of(
+                        new StopTimerAction(),
+                        new SendCoordinator(new ReductionConfirmed(2, 0)),
+                        new SendCoordinator(new Messages.RequestPower(REQUESTED_STEPS)))),
+                ChargerController.onInput(state, new PowerApplied(0), REQUESTED_STEPS));
     }
 
     @Test

@@ -37,11 +37,11 @@ Este plano divide o trabalho pelos **3 membros da equipa** para concluir o proje
     - [x] Registar prompts, decisões e erros corrigidos do agente no `AGENT_LOG.md` (mínimo 2 correções/rejeições documentadas).
 
 ### Etapa 3: Redução Dinâmica de Potência (`S3`), Concorrência (`S5`) e Fecho
-- [ ] **Lógica de *Power Shedding* (`S3` e `S4`):**
-    - [ ] Atualizar `PowerCoordinator` para reagir à descida do limite global (`GridLimitChanged`), calculando o excedente e enviando ordens de redução (`ReducePower`) aos carregadores ativos.
-    - [ ] Tratar timeouts/falhas caso um carregador não confirme a redução dentro do limite temporal (`E1`).
+- [x] **Lógica de *Power Shedding* (`S3` e `S4`):**
+    - [x] Atualizar `PowerCoordinator` para reagir à descida do limite global (`GridLimitChanged`), calculando o excedente e enviando ordens de redução (`ReducePower`) aos carregadores ativos.
+    - [x] Tratar timeouts/falhas caso um carregador não confirme a redução dentro do limite temporal (`E1`).
 - [ ] **Verificação Global de Propriedades e CI:**
-    - [ ] Implementar no teste JUnit a verificação contínua da propriedade de segurança `P1` ao longo de todo o *log* (garantir que a soma de potência alocada nunca excede o limite vigente em nenhum instante, mesmo nos intervalos `...`).
+    - [x] Implementar no teste JUnit a verificação contínua da propriedade de segurança `P1` ao longo de todo o *log* (garantir que a soma de potência alocada nunca excede o limite vigente em nenhum instante, mesmo nos intervalos `...`).
     - [ ] Rever PRs dos colegas (especialmente `ChargerController` e `ScenarioRunner`).
     - [ ] Escrever a secção de arquitetura/decisões e reflexão individual em `RETROSPECTIVE.md`.
 

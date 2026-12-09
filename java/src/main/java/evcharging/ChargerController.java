@@ -119,7 +119,7 @@ public final class ChargerController implements Runnable {
                 }
             }
             case ReducePower reduce -> {
-                if (current.phase() == Phase.CHARGING && reduce.target() > 0
+                if (current.phase() == Phase.CHARGING && reduce.target() >= 0
                         && reduce.target() < current.allocation()) {
                     actions.add(new SendHardware(new SetPower(reduce.target())));
                     actions.add(new StartTimerAction());
@@ -136,11 +136,16 @@ public final class ChargerController implements Runnable {
                     if (current.unplugged() && applied.steps() == 0) {
                         actions.add(new SendCoordinator(new Release(current.allocation())));
                         next = State.initial();
-                    } else if (!current.unplugged() && applied.steps() > 0
+                    } else if (!current.unplugged()
                             && applied.steps() < current.allocation()) {
                         actions.add(new SendCoordinator(new ReductionConfirmed(
                                 current.allocation(), applied.steps())));
-                        next = new State(Phase.CHARGING, applied.steps(), applied.steps(), false);
+                        if (applied.steps() == 0) {
+                            actions.add(new SendCoordinator(new RequestPower(requestedSteps)));
+                            next = new State(Phase.WAITING_POWER, 0, 0, false);
+                        } else {
+                            next = new State(Phase.CHARGING, applied.steps(), applied.steps(), false);
+                        }
                     }
                 }
             }

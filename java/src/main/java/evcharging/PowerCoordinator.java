@@ -122,6 +122,10 @@ public final class PowerCoordinator implements Runnable {
                 }
                 reductions.remove(bay);
                 State updated = new State(limit, allocation, reductions, faulted, waiting);
+                int desired = allocation.get(bay);
+                if (confirmed.to() > desired) {
+                    updated = commandReduction(updated, bay, confirmed.to(), desired, actions);
+                }
                 updated = shed(updated, actions);
                 return progress(serve(updated, actions), actions);
             }
@@ -166,26 +170,42 @@ public final class PowerCoordinator implements Runnable {
     }
 
     private static State shed(State current, List<Action> actions) {
-        State state = current;
-        while (total(state.allocation()) > state.limit()) {
+        var allocation = copy(current.allocation());
+        while (total(allocation) > current.limit()) {
             boolean changed = false;
-            var allocation = copy(state.allocation());
-            var reductions = copy(state.reductions());
             for (Bay bay : Bay.values()) {
-                if (total(allocation) <= state.limit()) break;
+                if (total(allocation) <= current.limit()) break;
                 int value = allocation.get(bay);
-                if (value <= 0 || reductions.containsKey(bay) || state.faulted().get(bay)) continue;
-                int target = value - 1;
-                allocation.put(bay, target);
-                reductions.put(bay, new Reduction(value, target));
-                actions.add(new Log("CoordOut(ReducePower(" + bay + ", " + target + "))"));
-                actions.add(new Send(bay, new ReducePower(target)));
+                if (value <= 0) continue;
+                allocation.put(bay, value - 1);
                 changed = true;
             }
-            if (!changed) return state;
-            state = new State(state.limit(), allocation, reductions, state.faulted(), state.waiting());
+            if (!changed) return current;
         }
-        return state;
+
+        var reductions = copy(current.reductions());
+        for (Bay bay : Bay.values()) {
+            int previous = current.allocation().get(bay);
+            int target = allocation.get(bay);
+            if (target >= previous || reductions.containsKey(bay)) continue;
+            reductions.put(bay, new Reduction(previous, target));
+            if (!current.faulted().get(bay)) {
+                actions.add(new Log("CoordOut(ReducePower(" + bay + ", " + target + "))"));
+                actions.add(new Send(bay, new ReducePower(target)));
+            }
+        }
+        return new State(current.limit(), allocation, reductions,
+                current.faulted(), current.waiting());
+    }
+
+    private static State commandReduction(State current, Bay bay, int from, int target,
+            List<Action> actions) {
+        var reductions = copy(current.reductions());
+        reductions.put(bay, new Reduction(from, target));
+        actions.add(new Log("CoordOut(ReducePower(" + bay + ", " + target + "))"));
+        actions.add(new Send(bay, new ReducePower(target)));
+        return new State(current.limit(), current.allocation(), reductions,
+                current.faulted(), current.waiting());
     }
 
     private static Decision progress(State current, List<Action> actions) {
@@ -195,8 +215,9 @@ public final class PowerCoordinator implements Runnable {
     }
 
     private static boolean fits(State state, int steps) {
-        int reserved = state.reductions().values().stream()
-                .mapToInt(reduction -> reduction.from() - reduction.to()).sum();
+        int reserved = state.reductions().entrySet().stream()
+                .mapToInt(entry -> entry.getValue().from()
+                        - state.allocation().getOrDefault(entry.getKey(), 0)).sum();
         return total(state.allocation()) + reserved + steps <= state.limit();
     }
 

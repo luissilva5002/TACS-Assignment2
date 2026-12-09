@@ -83,33 +83,63 @@ class EvChargingTest {
         return Optional.empty();
     }
 
-    /**
-     * Replays the coordinator's ledger from the log, and checks it against the limit at every grant
-     * and at the end. A second limit drop while a reduction is outstanding changes the ledger without
-     * a new command, which the log does not show; no scenario does that.
-     */
+    /** Replays every allocation change, including the atomic ledger revocation on a limit drop. */
     // Verifies: P1
     static Optional<String> p1Violation(int initialLimit, List<String> log) {
         int limit = initialLimit;
-        Map<String, Integer> ledger = new HashMap<>();
+        Map<String, Integer> ledger = new HashMap<>(Map.of("A", 0, "B", 0));
         for (String line : log) {
             String text = line.split("#", 2)[0].strip();
             Matcher m;
             if ((m = LIMIT.matcher(text)).matches()) {
                 limit = Integer.parseInt(m.group(1));
+                revokeToLimit(ledger, limit);
+                Optional<String> violation = checkLedger(ledger, limit, line);
+                if (violation.isPresent()) return violation;
             } else if ((m = REDUCE.matcher(text)).matches()) {
-                ledger.put(m.group(1), Integer.parseInt(m.group(2)));
+                String bay = m.group(1);
+                int target = Integer.parseInt(m.group(2));
+                ledger.compute(bay, (ignored, current) -> Math.min(current, target));
+                Optional<String> violation = checkLedger(ledger, limit, line);
+                if (violation.isPresent()) return violation;
             } else if ((m = RELEASE.matcher(text)).matches()) {
-                ledger.merge(m.group(1), -Integer.parseInt(m.group(2)), Integer::sum);
+                String bay = m.group(1);
+                int released = Integer.parseInt(m.group(2));
+                int current = ledger.get(bay);
+                if (released > current) {
+                    return Optional.of("released " + released + " steps from " + bay
+                            + " with only " + current + " allocated: " + line);
+                }
+                ledger.put(bay, current - released);
+                Optional<String> violation = checkLedger(ledger, limit, line);
+                if (violation.isPresent()) return violation;
             } else if ((m = GRANT.matcher(text)).matches()) {
                 ledger.merge(m.group(1), Integer.parseInt(m.group(2)), Integer::sum);
-                if (total(ledger) > limit) {
-                    return Optional.of(total(ledger) + " steps granted, limit " + limit + ": " + line);
-                }
+                Optional<String> violation = checkLedger(ledger, limit, line);
+                if (violation.isPresent()) return violation;
             }
         }
-        return total(ledger) > limit
-                ? Optional.of(total(ledger) + " steps held at the end, limit " + limit)
+        return checkLedger(ledger, limit, "end of log");
+    }
+
+    /** Implements the spec's immediate A-then-B round-robin ledger revocation on T13. */
+    private static void revokeToLimit(Map<String, Integer> ledger, int limit) {
+        while (total(ledger) > limit) {
+            for (String bay : List.of("A", "B")) {
+                if (total(ledger) <= limit) break;
+                int allocation = ledger.get(bay);
+                if (allocation > 0) ledger.put(bay, allocation - 1);
+            }
+        }
+    }
+
+    private static Optional<String> checkLedger(Map<String, Integer> ledger, int limit, String event) {
+        int allocated = total(ledger);
+        if (ledger.values().stream().anyMatch(value -> value < 0)) {
+            return Optional.of("negative allocation in " + ledger + " at " + event);
+        }
+        return allocated > limit
+                ? Optional.of(allocated + " steps allocated, limit " + limit + " at " + event)
                 : Optional.empty();
     }
 

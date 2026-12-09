@@ -244,7 +244,7 @@ The system event log records each message at the component boundary. External sc
 
 `A` and `B` identify charger bays. All power quantities in messages are integer counts of the configured `POWER_STEP`; zero is allowed only for a setpoint/target or a new grid limit. `CoordIn`/`CoordOut` entries are logged once by the coordinator. Other entries are logged once by the named charger controller. External plug/unplug actions are represented in the component log by their resulting `Connected` or `Disconnected` event. A `ReductionConfirmed(from, to)` is sent only after a matching `PowerApplied(to)`; the controller also stops the relevant confirmation timer. A release is sent only after `PowerApplied(0)`.
 
-The coordinator owns the current grid limit, allocated setpoint for each charger, the physical capacity reserved for unconfirmed reductions, and the FIFO queue of pending requests. It grants a request only when its whole requested quantity fits both the logical limit and unreserved physical capacity. FIFO is strict: if the head request does not fit, later requests are not bypassed. A normal release returns the current logical allocation only after zero is confirmed. On a limit decrease, the coordinator first lowers its allocation ledger enough to satisfy the new limit, then commands the physical changes; capacity reserved for those outstanding changes cannot be granted until confirmation. For deterministic shedding it reduces positive allocations one step at a time in round-robin order A then B, repeating while necessary. A failed/missing confirmation marks that charger unavailable and leaves its capacity reserved.
+The coordinator owns the current grid limit, allocated setpoint for each charger, the physical capacity reserved for unconfirmed reductions, and the FIFO queue of pending requests. It grants a request only when its whole requested quantity fits both the logical limit and unreserved physical capacity. FIFO is strict: if the head request does not fit, later requests are not bypassed. A normal release returns the current logical allocation only after zero is confirmed. On a limit decrease, the coordinator first lowers its allocation ledger enough to satisfy the new limit, then commands the physical changes; capacity reserved for those outstanding changes cannot be granted until confirmation. For deterministic shedding it reduces positive allocations one step at a time in round-robin order A then B, repeating while necessary, then sends one command per affected charger to its resulting target. If a target changes while that charger's command is outstanding, the coordinator sends a follow-up command after confirmation. A failed/missing confirmation marks that charger unavailable and leaves its capacity reserved.
 
 **M2: PowerCoordinator**
 
@@ -278,7 +278,7 @@ stateDiagram-v2
 ```
 **Figure 4. M2: PowerCoordinator.** T9–T10 accept and queue requests; T11 releases confirmed capacity; T12 accounts for a confirmed reduction; T13–T14 apply falling and non-falling limits; T15 continues or completes shedding; T16 quarantines a failed bay. `Managing`, `Waiting`, and `Shedding` describe coordinator work, while `allocation[d]` is the logical allocation and `reserved[d]` is physical capacity not yet confirmed free. `available = max(0, limit - sum(allocation) - sum(reserved))`.
 
-Every request is for a positive number of steps and a charger has at most one outstanding request. T9 grants only when the FIFO is empty and the full request fits. Otherwise T10 appends it at the tail. T11 validates releases against the current ledger and serves only FIFO heads that fit; no later request may bypass a head that does not fit. On T13 the coordinator reduces its logical ledger before processing another grant. It reserves each revoked amount until the corresponding `ReductionConfirmed`; that confirmation is T12. After each relevant input, the coordinator locally evaluates `ShedProgress` (T15); this is a decision completion check, not an inter-component message, so it is not separately logged. It issues the next round if more reduction is needed, or leaves `Shedding` once the limit is met and all physical changes are confirmed. If another limit reduction arrives during shedding, T13 revises the desired target but does not send a second command to a charger that already has an outstanding reduction. T16 handles a charger fault without treating an unconfirmed physical change as complete. Messages with stale, duplicate, malformed, or mismatched amounts are logged and ignored; initial grid limits are start-time configuration, while later limit changes use T13/T14.
+Every request is for a positive number of steps and a charger has at most one outstanding request. T9 grants only when the FIFO is empty and the full request fits. Otherwise T10 appends it at the tail. T11 validates releases against the current ledger and serves only FIFO heads that fit; no later request may bypass a head that does not fit. On T13 the coordinator reduces its logical ledger before processing another grant. It reserves each revoked amount until the corresponding `ReductionConfirmed`; that confirmation is T12. After each relevant input, the coordinator locally evaluates `ShedProgress` (T15); this is a decision completion check, not an inter-component message, so it is not separately logged. T13 batches the final target for each affected charger into one command. If another limit reduction arrives during shedding, T13 revises the desired target but does not send a second command to a charger that already has an outstanding reduction; after its confirmation, the coordinator sends a follow-up command if needed. The coordinator leaves `Shedding` once the limit is met and all physical changes are confirmed. T16 handles a charger fault without treating an unconfirmed physical change as complete. Messages with stale, duplicate, malformed, or mismatched amounts are logged and ignored; initial grid limits are start-time configuration, while later limit changes use T13/T14.
 
 
 ### 3.2 Main scenario with internal interactions (S1)
@@ -337,8 +337,9 @@ no I/O, threading or clock reads. The component thread executes those actions.
 hardware confirmation. `Reducing` includes an outstanding lower setpoint or
 zero-power command. The controller starts `FAULT_TIMEOUT` with each setpoint
 command, stops it on a matching confirmation, and releases a power step only
-after zero power is confirmed. These event names and meanings are the initial
-message protocol for this model.
+after zero power is confirmed on unplug. If a connected charger confirms a
+coordinator-ordered reduction to zero, it reports the reduction and requests
+power again, returning to FIFO waiting.
 
 ```mermaid
 stateDiagram-v2
@@ -347,8 +348,9 @@ stateDiagram-v2
     Idle --> WaitingPower: T1 Connected / RequestPower(step)
     WaitingPower --> Charging: T2 Grant(step) / SetPower(step), StartTimer(FAULT_TIMEOUT)
     Charging --> Charging: T3 PowerApplied(step) / StopTimer
-    Charging --> Reducing: T4 ReducePower(target) [0 < target < current] / SetPower(target), StartTimer(FAULT_TIMEOUT)
+    Charging --> Reducing: T4 ReducePower(target) [0 <= target < current] / SetPower(target), StartTimer(FAULT_TIMEOUT)
     Reducing --> Charging: T5 PowerApplied(target) [target > 0] / StopTimer, ReductionConfirmed(current,target)
+    Reducing --> WaitingPower: T5 PowerApplied(0) [still connected] / StopTimer, ReductionConfirmed(current,0), RequestPower(step)
     Charging --> Reducing: T6 Disconnected / SetPower(0), StartTimer(FAULT_TIMEOUT)
     Reducing --> Idle: T7 PowerApplied(0) [unplugged] / StopTimer, Release(current)
     WaitingPower --> Fault: T8 HardwareFailure / Alarm, ChargerFaulted
@@ -454,7 +456,7 @@ parameters and fake-hardware settings are supplied when the system starts
 | D9 | `ALLOCATION_LIMIT`, `SHED_LIMIT` and `FAULT_TIMEOUT` are start-time parameters. Controllers use the real monotonic clock; tests scale the parameters and fake hardware together. | Keeps time policy out of component logic and lets tests run faster without changing event ordering or logged system time. | P2–P4 |
 | D10 | A grid-limit reduction is processed atomically by the coordinator: it updates the ledger and revokes sufficient allocation before considering another grant, then commands the affected charger hardware to reduce power. | Preserves P1 in the allocation ledger while P3 bounds the physical setpoint response. | P1, P3 |
 | D11 | A reduction updates the allocation ledger immediately when required by a lower grid limit, but the coordinator reserves the corresponding physical capacity until the charger confirms the reduced setpoint (zero for a full release). | Prevents the grid-limit ledger from exceeding the new limit without granting the same physical capacity to another charger before the reduction is applied. | P1–P3 |
-| D12 | The coordinator reduces positive allocations one power step at a time in deterministic round-robin order A then B, repeating until the new limit is met. | Makes shedding outcomes reproducible and shares reductions predictably between both chargers. | P1, P3 |
+| D12 | The coordinator revises its ledger one power step at a time in deterministic round-robin order A then B until the new limit is met, then sends one reduction command per affected charger to the resulting target. If a target changes while a command is outstanding, the follow-up waits for its confirmation. | Makes shedding outcomes reproducible while keeping each charger to one outstanding hardware command, so the complete reduction can meet `SHED_LIMIT`. | P1, P3 |
 
 ### 3.6 Fake hardware
 
