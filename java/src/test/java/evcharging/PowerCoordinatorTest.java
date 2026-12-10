@@ -76,4 +76,22 @@ class PowerCoordinatorTest {
     private static int total(PowerCoordinator.State state) {
         return state.allocation().values().stream().mapToInt(Integer::intValue).sum();
     }
+
+    @Test
+    void unconfirmedCapacityIsNotGranted() {
+        PowerCoordinator.State state = PowerCoordinator.State.initial(2);
+        state = input(state, new FromCharger(A, new RequestPower(2))).state();
+        state = input(state, new GridLimitChanged(1)).state();
+        state = input(state, new GridLimitChanged(2)).state();
+
+        PowerCoordinator.Decision request = input(state, new FromCharger(B, new RequestPower(1)));
+        assertEquals(List.of(), request.actions());
+
+        PowerCoordinator.Decision confirmed = input(request.state(),
+                new FromCharger(A, new ReductionConfirmed(2, 1)));
+        assertEquals(List.of(
+                        new PowerCoordinator.Log("CoordOut(Grant(B, 1))"),
+                        new PowerCoordinator.Send(B, new Messages.Grant(1))),
+                confirmed.actions());
+    }
 }
