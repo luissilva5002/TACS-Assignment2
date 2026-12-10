@@ -248,37 +248,35 @@ The coordinator owns the current grid limit, allocated setpoint for each charger
 
 **M2: PowerCoordinator**
 
-The state machine below captures the coordinator responsibilities. `limit` is the current grid limit; `allocation[A]` and `allocation[B]` are the granted steps; `queue` contains pending requests in arrival order. The deterministic reduction policy is round-robin, one step at a time, starting with A and then B.
+The diagram shows the coordinator's three operating states and the events that can change them. `Managing` means there is no pending request; `Waiting` means the FIFO queue is nonempty; `Shedding` means a grid reduction is being applied or confirmed. Same-state event handling and its effects are specified in the transition rules below. `limit` is the current grid limit; `allocation[A]` and `allocation[B]` are the granted steps; `queue` contains pending requests in arrival order.
 
 ```mermaid
 stateDiagram-v2
     direction LR
     [*] --> Managing
-    Managing --> Managing: T9 RequestPower(d,n) [head absent and n fits] / allocation[d]+=n; Grant(d,n)
-    Managing --> Waiting: T10 RequestPower(d,n) [capacity unavailable or queue nonempty] / enqueue FIFO tail
-    Waiting --> Waiting: T10 RequestPower(d,n) / enqueue FIFO tail
-    Waiting --> Managing: T11 Release(d,n) [valid n=allocation[d], zero confirmed; serving FIFO heads empties queue] / allocation[d]=0; serve FIFO heads that fit
-    Waiting --> Waiting: T11 Release(d,n) [valid release; FIFO remains after serving every head that fits] / subtract allocation; retain strict FIFO order
-    Shedding --> Shedding: T11 Release(d,n) [valid release] / subtract allocation; retain any pending reduction reservation
-    Managing --> Managing: T11 Release(d,n) [valid release] / subtract allocation; serve FIFO head while it fits
-    Shedding --> Shedding: T12 ReductionConfirmed(d,from,to) / free reserved capacity for this command
-    Managing --> Shedding: T13 GridLimitChanged(L) [L < limit] / limit=L; lower ledger before next grant; command round-robin reductions
-    Waiting --> Shedding: T13 GridLimitChanged(L) [L < limit] / limit=L; lower ledger before next grant; command round-robin reductions
-    Shedding --> Shedding: T13 GridLimitChanged(L) [L < limit] / limit=L; revise ledger and reduction targets
-    Managing --> Managing: T14 GridLimitChanged(L) [L >= limit] / limit=L; serve FIFO head while it fits
-    Waiting --> Managing: T14 GridLimitChanged(L) [L >= limit; queue empty after serving eligible heads] / limit=L; serve FIFO heads that fit
-    Waiting --> Waiting: T14 GridLimitChanged(L) [L >= limit; FIFO queue remains] / limit=L; serve FIFO heads that fit
-    Shedding --> Shedding: T14 GridLimitChanged(L) [L >= limit] / limit=L; keep outstanding reservations until confirmation
-    Shedding --> Shedding: T15 ShedProgress [allocation > limit or reserved capacity remains] / command next round-robin reductions if needed
-    Shedding --> Managing: T15 ShedProgress [allocation <= limit and no reservations and queue empty] / finish shedding
-    Shedding --> Waiting: T15 ShedProgress [allocation <= limit and no reservations and queue nonempty] / finish shedding; serve FIFO head while it fits
-    Shedding --> Shedding: T16 ChargerFaulted(d) / mark unavailable; keep physical reservation; never grant it
-    Managing --> Managing: T16 ChargerFaulted(d) / mark unavailable; retain allocation/reservation
-    Waiting --> Waiting: T16 ChargerFaulted(d) / mark unavailable; remove its pending request; retain allocation/reservation
+    Managing --> Waiting: Message
+    Waiting --> Managing: Empty
+    Shedding --> Managing: Complete, Empty
+    Shedding --> Waiting: Complete
+    Managing --> Shedding: Limit Decrease
+    Waiting --> Shedding: Limit Decrease
 ```
-**Figure 4. M2: PowerCoordinator.** T9–T10 accept and queue requests; T11 releases confirmed capacity; T12 accounts for a confirmed reduction; T13–T14 apply falling and non-falling limits; T15 continues or completes shedding; T16 quarantines a failed bay. `Managing`, `Waiting`, and `Shedding` describe coordinator work, while `allocation[d]` is the logical allocation and `reserved[d]` is physical capacity not yet confirmed free. `available = max(0, limit - sum(allocation) - sum(reserved))`.
+**Figure 4. M2: PowerCoordinator.** Same-state handling is omitted from the diagram for readability and specified in the transition rules below. `allocation[d]` is the logical allocation, `reserved[d]` is physical capacity not yet confirmed free, and `available = max(0, limit - sum(allocation) - sum(reserved))`.
 
-Every request is for a positive number of steps and a charger has at most one outstanding request. T9 grants only when the FIFO is empty and the full request fits. Otherwise T10 appends it at the tail. T11 validates releases against the current ledger and serves only FIFO heads that fit; no later request may bypass a head that does not fit. On T13 the coordinator reduces its logical ledger before processing another grant. It reserves each revoked amount until the corresponding `ReductionConfirmed`; that confirmation is T12. After each relevant input, the coordinator locally evaluates `ShedProgress` (T15); this is a decision completion check, not an inter-component message, so it is not separately logged. T13 batches the final target for each affected charger into one command. If another limit reduction arrives during shedding, T13 revises the desired target but does not send a second command to a charger that already has an outstanding reduction; after its confirmation, the coordinator sends a follow-up command if needed. The coordinator leaves `Shedding` once the limit is met and all physical changes are confirmed. T16 handles a charger fault without treating an unconfirmed physical change as complete. Messages with stale, duplicate, malformed, or mismatched amounts are logged and ignored; initial grid limits are start-time configuration, while later limit changes use T13/T14.
+#### PowerCoordinator transition rules
+
+| ID | Input and condition | Action | Resulting state |
+|---|---|---|---|
+| T9 | `RequestPower(d,n)`; FIFO empty and full request fits | Grant `n`; add it to `allocation[d]` | Managing |
+| T10 | `RequestPower(d,n)`; queue nonempty or full request does not fit | Append request to FIFO tail | Waiting |
+| T11 | Valid `Release(d,n)`; any state | Subtract confirmed allocation. Preserve pending reduction reservations during shedding. Outside shedding, serve FIFO heads in order while each head fits; never bypass a non-fitting head | Managing if queue empties; otherwise Waiting; remain Shedding during shedding |
+| T12 | Matching `ReductionConfirmed(d,from,to)` during shedding | Free the physical reservation for the confirmed reduction; issue a follow-up command if the target changed while a command was outstanding | Shedding, then evaluate T15 |
+| T13 | `GridLimitChanged(L)` with `L < limit` | Set `limit=L`; lower the logical ledger before another grant, reserve revoked capacity until confirmation, and command affected chargers to their final targets. Choose reductions one step at a time round-robin A then B | Shedding |
+| T14 | `GridLimitChanged(L)` with `L >= limit` | Set `limit=L`; outside shedding, serve eligible FIFO heads in order. During shedding, keep outstanding reservations until confirmation | Current state, except queue service may move Waiting to Managing |
+| T15 | Local shedding progress check after a relevant input | Continue/revise reductions as needed. Finish only when allocation is within the limit and no physical reservations remain | Shedding until complete; then Managing if queue empty, otherwise Waiting and serve fitting FIFO heads |
+| T16 | `ChargerFaulted(d)` | Mark charger unavailable, remove its pending request, and retain any physical reservation; never grant it | Managing if the queue becomes empty outside shedding; otherwise current state |
+
+Every request is for a positive number of steps and a charger has at most one outstanding request. T9 grants only when the FIFO is empty and the full request fits; otherwise T10 appends it at the tail. T11 validates releases against the current ledger. If a FIFO head does not fit, later requests wait. After each relevant input, the coordinator locally evaluates T15; it is a decision completion check, not an inter-component message, so it is not separately logged. If another limit reduction arrives during shedding, T13 revises the desired target but does not send a second command to a charger that already has an outstanding reduction; after confirmation, the coordinator sends a follow-up command if needed. The coordinator leaves `Shedding` once the limit is met and all physical changes are confirmed. Stale, duplicate, malformed, or mismatched messages are logged and ignored. The initial grid limit is start-time configuration; later changes use T13 or T14.
 
 
 ### 3.2 Main scenario with internal interactions (S1)
