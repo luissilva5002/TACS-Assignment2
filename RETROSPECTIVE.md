@@ -8,12 +8,11 @@ We do not specify a proper abstraction for real hardware (providing instead a st
 
 ## Person 2 - test and oracle analysis, individual reflection
 
-I wrote the expected logs for S1–S3 before the `ChargerController` implementation was committed. The commit history shows the scenario files and oracles in `52f6955`, followed by the controller in `41d5d87`. The logs came from the specification: S1 checks a normal grant, confirmation, disconnect and release; S2 checks two chargers sharing the limit and a later limit increase; S3 checks reductions and the missing zero-power confirmation, timeout and fault. These traces make message ordering, setpoints, releases and alarms visible. The test harness was not present with the scenario commit, so I cannot claim there was a recorded failing test run before implementation.
+I defined the expected logs for scenarios S1–S3 before implementing ChargerController, though without a Java test harness yet, there is no recorded failing test baseline. Based on the specification, these scenarios validate normal grants and releases (S1), shared power limits (S2), and reductions, timeouts, and faults (S3) by tracking message order, setpoints, and alarms.   
 
-The controller tests exercise its decision function against M1. They check ignored duplicate and out-of-order inputs while waiting, reducing and faulted; stale versus matching power confirmations; stopping a matching timer and starting a replacement timer for a new reduction; release only after zero is confirmed; and timeout or hardware failure latching a fault without releasing the allocation. S1–S3 also check the threaded behavior through their event logs. The S4/S5 work added scenario coverage for waiting and concurrent requests; the project test plan runs alternatives repeatedly.
+The unit tests evaluate the pure decision function against M1, checking out-of-order inputs, stale confirmations, timer replacements, zero-power releases, and fault latching, without thread-timing interference. Meanwhile, event logs for S1-S3 and S4-S5 verify threaded execution across waiting and concurrent requests.
 
-The pure decision function made it easier to check each input against M1 without involving thread timing. The scenario oracles also let me review behavior at the component boundary. One weakness was that the scenario commits came before there was a runnable Java test harness, so the history does not show the intended test-first failing run. I would build the harness earlier and capture that failing run before implementing the controller.
-
+Designing the decision logic as a pure function simplified testing against M1, while the oracles clarified component-boundary behavior. Next time, I would build the test harness first to capture that initial failing run before writing controller code.
 ## Person 3 - Environment, Testing and Individual Reflection
 
 I worked on the simulated hardware, the scenario runner, and the final testing. This involved ensuring that we could simulate the chargers, inject errors, and run scenarios automatically against their expected logs.
