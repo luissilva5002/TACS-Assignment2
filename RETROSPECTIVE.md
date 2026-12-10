@@ -13,3 +13,11 @@ I wrote the expected logs for S1–S3 before the `ChargerController` implementat
 The controller tests exercise its decision function against M1. They check ignored duplicate and out-of-order inputs while waiting, reducing and faulted; stale versus matching power confirmations; stopping a matching timer and starting a replacement timer for a new reduction; release only after zero is confirmed; and timeout or hardware failure latching a fault without releasing the allocation. S1–S3 also check the threaded behavior through their event logs. The S4/S5 work added scenario coverage for waiting and concurrent requests; the project test plan runs alternatives repeatedly.
 
 The pure decision function made it easier to check each input against M1 without involving thread timing. The scenario oracles also let me review behavior at the component boundary. One weakness was that the scenario commits came before there was a runnable Java test harness, so the history does not show the intended test-first failing run. I would build the harness earlier and capture that failing run before implementing the controller.
+
+## Person 3 - Environment, Testing and Individual Reflection
+
+I worked on the simulated hardware, the scenario runner, and the final testing. This involved ensuring that we could simulate the chargers, inject errors, and run scenarios automatically against their expected logs.
+
+For the final stage, I ran the tests and attempted to introduce bugs to see if they were caught. Two mutations were detected, but `no_reserve` was not. This indicated that we lacked a test for capacity reserved during an unconfirmed power reduction. With the agent's help, I added that test, bringing the total to 20 passing tests.
+
+I also ran the scenarios with `REPEAT=10` to check for concurrency issues. Everything passed. Working with the agent made things faster, but I learned that I shouldn't rely solely on passing tests. Mutation testing helped me uncover something we had missed. Next time, I would introduce it earlier instead of leaving most of the validation until the end.

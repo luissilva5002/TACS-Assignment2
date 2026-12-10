@@ -88,37 +88,46 @@ Nota: o histórico confirma que os oráculos (`52f6955`) foram submetidos antes 
 ---
 
 ## Pessoa 3 - Ambiente Simulado (`Fake Hardware`), `Test Driver` e Cenários `S4`–`S5`
+
 **Foco:** Simulação de hardware (carregadores e rede elétrica), motor de execução de cenários (`ScenarioRunner`), integração com `tracecheck` e testes de concorrência/corrida.
 
 ### Etapa 1: Especificação do Ambiente e Sintaxe de Cenários (Fase 1)
-- [ ] **Definição do Ambiente Simulado (`SPEC.md` e `TEST.md` - Secção 3):**
-    - [ ] Especificar o comportamento do `ChargerHardware` (simula ligação/desligação de veículo, tempo de resposta do atuador de potência e injeção de falhas).
-    - [ ] Especificar o `GridHardware` (ou eventos de rede no *driver* de teste para alterar o limite máximo de potência em instantes definidos).
-    - [ ] Definir a gramática exata dos ficheiros `.txt` em `scenarios/` (ex: `step_power = ...`, `initial_limit = ...`, `plug A at ...`, `unplug A at ...`, `grid_limit ... at ...`, `fault ...`).
-- [ ] **Preparação do `tracecheck` e Estrutura de Pastas:**
-    - [ ] Validar a execução do `tracecheck/tracecheck.py` com Python 3.8+ no ambiente do grupo.
-    - [ ] Configurar o fator de aceleração temporal (`SPEED = 10`) e a tolerância (`SLACK`) no `TEST.md`.
-- [ ] **Revisão da Especificação:**
-    - [ ] Rever o PR de `SPEC.md` e `TEST.md` elaborado pelos colegas antes de iniciar a fase de código.
+
+- [x] **Definição do Ambiente Simulado (`SPEC.md` e `TEST.md` - Secção 3):**
+  - [x] Especificar o comportamento do `ChargerHardware` (simula ligação/desligação de veículo, tempo de resposta do atuador de potência e injeção de falhas).
+  - [x] Especificar o `GridHardware` (ou eventos de rede no *driver* de teste para alterar o limite máximo de potência em instantes definidos).
+  - [x] Definir a gramática exata dos ficheiros `.txt` em `scenarios/` (ex: `step_power = ...`, `initial_limit = ...`, `plug A at ...`, `unplug A at ...`, `grid_limit ... at ...`, `fault ...`).
+
+- [x] **Preparação do `tracecheck` e Estrutura de Pastas:**
+  - [x] Validar a execução do `tracecheck/tracecheck.py` com Python 3.8+ no ambiente do grupo.
+  - [x] Configurar o fator de aceleração temporal (`SPEED = 10`) e a tolerância (`SLACK`) no `TEST.md`.
+
+- [X] **Revisão da Especificação:**
+  - [X] Rever o PR de `SPEC.md` e `TEST.md` elaborado pelos colegas antes de iniciar a fase de código.
 
 ### Etapa 2: `Fake Hardware`, `ScenarioRunner` e Oráculos `S4`–`S5` (Fase 2)
-- [ ] **Implementação do Hardware Simulado (`src/main/java/...`):**
-    - [ ] Implementar `ChargerHardware.java` (thread dedicada com `ArrayBlockingQueue` que recebe comandos do controlador, simula atrasos de atuação e envia eventos de sensor/confirmação).
-    - [ ] Suportar injeção de falhas configurável por cenário (ex: carregador que não confirma redução de potência a tempo).
-- [ ] **Implementação do Test Driver e Runner JUnit (`src/test/java/...`):**
-    - [ ] Implementar `ScenarioRunner.java` (lê os ficheiros `scenarios/*.txt`, escala os tempos por `SPEED`, injeta os eventos de utilizador e de rede na thread de teste, pára o sistema e devolve o `Run` log).
-    - [ ] Implementar `EvChargingTest.java` (descobre todos os cenários em `scenarios/`, corre cada um, grava `target/scenarios/<nome>.actual.txt`, invoca `tracecheck.py` e reporta falhas).
-    - [ ] Suportar execução repetida (`REPEAT=n`) para cenários com alternativas (`or`) devido a condições de corrida.
-- [ ] **Escrita *Test-First* dos Cenários `S4` e `S5`:**
-    - [ ] Escrever `scenarios/s4_waiting_charger.txt` e `scenarios/s4_waiting_charger.expected.txt` (carregador em espera recebe potência assim que o outro liberta ou o limite sobe, validando `P2`).
-    - [ ] Escrever `scenarios/s5_concurrency.txt` e `scenarios/s5_concurrency.expected.txt` (pedidos simultâneos de `A` e `B` no mesmo instante, listando ambas as ordens válidas com `or` e correndo 10 vezes).
-    - [ ] Registar sessões e correções de agente no `AGENT_LOG.md` (mínimo 2 rejeições/correções).
+
+- [x] **Implementação do Hardware Simulado (`src/main/java/...`):**
+  - [x] Implementar `ChargerHardware.java` (thread dedicada com `ArrayBlockingQueue` que recebe comandos do controlador, simula atrasos de atuação e envia eventos de sensor/confirmação).
+  - [x] Suportar injeção de falhas configurável por cenário (ex: carregador que não confirma redução de potência a tempo).
+
+- [x] **Implementação do Test Driver e Runner JUnit (`src/test/java/...`):**
+  - [x] Implementar `ScenarioRunner.java` (lê os ficheiros `scenarios/*.txt`, escala os tempos por `SPEED`, injeta os eventos de utilizador e de rede na thread de teste, pára o sistema e devolve o `Run` log).
+  - [x] Implementar `EvChargingTest.java` (descobre todos os cenários em `scenarios/`, corre cada um, grava `target/scenarios/<nome>.actual.txt`, invoca `tracecheck.py` e reporta falhas).
+  - [x] Suportar execução repetida (`REPEAT=n`) para cenários com alternativas (`or`) devido a condições de corrida.
+
+- [x] **Escrita *Test-First* dos Cenários `S4` e `S5`:**
+  - [x] Escrever `scenarios/s4_waiting_charger.txt` e `scenarios/s4_waiting_charger.expected.txt` (carregador em espera recebe potência assim que o outro liberta ou o limite sobe, validando `P2`).
+  - [x] Escrever `scenarios/s5_concurrency.txt` e `scenarios/s5_concurrency.expected.txt` (pedidos simultâneos de `A` e `B` no mesmo instante, listando ambas as ordens válidas com `or` e correndo 10 vezes).
+  - [x] Registar sessões e correções de agente no `AGENT_LOG.md` (mínimo 2 rejeições/correções).
 
 ### Etapa 3: Validação de Mutação, Stress Testing e Documentação Final
-- [ ] **Prova de Eficácia dos Testes (Mutação Manual):**
-    - [ ] Introduzir propositadamente um bug no código (ex: permitir ultrapassar o limite de potência ou libertar orçamento antes de confirmar redução) e confirmar que `mvn test` / `tracecheck` deteta a falha; reverter de seguida.
-    - [ ] Correr `REPEAT=10 mvn test` para validar determinismo e ausência de *flakiness* ou *deadlocks* nas filas bloqueantes.
-- [ ] **Qualidade de Código e Entregáveis Finais:**
-    - [ ] Garantir que `mvn test` corre de ponta a ponta sem erros nem *warnings* do compilador/linter.
-    - [ ] Atualizar `README.md` com instruções finais de execução.
-    - [ ] Rever o `AGENT_LOG.md` consolidado da equipa e escrever a secção de ambiente/testes e reflexão individual em `RETROSPECTIVE.md`.
+
+- [x] **Prova de Eficácia dos Testes (Mutação Manual):**
+  - [x] Introduzir propositadamente um bug no código (ex: permitir ultrapassar o limite de potência ou libertar orçamento antes de confirmar redução) e confirmar que `mvn test` / `tracecheck` deteta a falha; reverter de seguida.
+  - [x] Correr `REPEAT=10 mvn test` para validar determinismo e ausência de *flakiness* ou *deadlocks* nas filas bloqueantes.
+
+- [x] **Qualidade de Código e Entregáveis Finais:**
+  - [x] Garantir que `mvn test` corre de ponta a ponta sem erros nem *warnings* do compilador/linter.
+  - [x] Atualizar `README.md` com instruções finais de execução.
+  - [] Rever o `AGENT_LOG.md` consolidado da equipa e escrever a secção de ambiente/testes e reflexão individual em `RETROSPECTIVE.md`.
